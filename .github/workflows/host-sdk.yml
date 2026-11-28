@@ -1,4 +1,4 @@
-name: RECVX host SDK readiness
+name: RECVX host SDK and codegen readiness
 on:
   push:
     branches: [android-bringup]
@@ -9,6 +9,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: recvx-codegen-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   host-sdk:
     runs-on: ubuntu-24.04
@@ -35,14 +38,27 @@ jobs:
           clang++ --version
           printf '#include <expected>\nint main(){std::expected<int,int> x{42}; return *x != 42;}\n' | clang++-20 -std=c++23 -x c++ - -o /tmp/expected-check
           /tmp/expected-check
-      - name: Build pinned SDK without game code
+      - name: Read exact user-supplied XEX from existing main commit
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin 5d3af14c3ab02b5ec4cdd5352a3a7be1c17c1cbe
+          mkdir -p game
+          git show FETCH_HEAD:Default.xex > game/Default.xex
+          echo 'c552c6995462a5cefdd52c07bebd28fff4481164b19a445c636d7b54736f3c70  game/Default.xex' | sha256sum -c -
+      - name: Compile host SDK and run exact-title codegen
         shell: bash
         run: |
           chmod +x build.sh scripts/*.sh
-          ./build.sh --sdk-only --release --jobs 2
+          ./build.sh --codegen-only --release --jobs 2
       - name: Confirm host CLI
         run: |
           .deps/rexglue-sdk/out/install/linux-amd64/bin/rexglue --version
-      - name: Record host SDK readiness
+      - name: Verify code generation output
+        shell: bash
         run: |
-          echo "Host SDK compiled; no game code, Android runtime, or APK built." >> "$GITHUB_STEP_SUMMARY"
+          count=$(find generated/default -type f -name '*.cpp' | wc -l)
+          test "$count" -gt 0
+          printf 'Codegen produced %s C++ translation units. Android runtime and APK not built.\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean local proprietary inputs and generated code
+        if: always()
+        run: rm -rf game/Default.xex generated/default
