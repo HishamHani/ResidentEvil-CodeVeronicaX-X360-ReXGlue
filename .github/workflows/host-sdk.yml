@@ -1,10 +1,11 @@
-name: RECVX native boot smoke test
+name: RECVX Android ARM64 codegen probe
 on:
   push:
     branches: [android-bringup]
     paths:
       - 'build.sh'
       - 'scripts/**'
+      - 'android/**'
       - '.github/workflows/host-sdk.yml'
   workflow_dispatch:
 permissions:
@@ -45,11 +46,11 @@ jobs:
           mkdir -p game
           git show FETCH_HEAD:Default.xex > game/Default.xex
           echo 'c552c6995462a5cefdd52c07bebd28fff4481164b19a445c636d7b54736f3c70  game/Default.xex' | sha256sum -c -
-      - name: Compile and link recompiled desktop game
+      - name: Generate exact-title C++ on host
         shell: bash
         run: |
           chmod +x build.sh scripts/*.sh
-          ./build.sh --release --jobs 2
+          ./build.sh --codegen-only --release --jobs 2
       - name: Confirm host CLI
         run: |
           .deps/rexglue-sdk/out/install/linux-amd64/bin/rexglue --version
@@ -58,47 +59,18 @@ jobs:
         run: |
           count=$(find generated/default -type f -name '*.cpp' | wc -l)
           test "$count" -gt 0
-          printf 'Codegen produced %s C++ translation units. Desktop C++ link verification; Android runtime and APK not built.\n' "$count" >> "$GITHUB_STEP_SUMMARY"
-      - name: Check native executable and dynamic dependencies
+          printf 'Codegen produced %s C++ translation units. Android target compilation probe follows.\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+      - name: Install Android NDK
         shell: bash
         run: |
-          stage=out/stage/linux-amd64-release
-          test -x "$stage/recvx"
-          test -f "$stage/librexruntime.so"
-          test -f "$stage/librexgpu-xenos.so"
-          file "$stage/recvx"
-          LD_LIBRARY_PATH="$PWD/$stage" ldd "$stage/recvx" | tee /tmp/recvx-link.txt
-          if grep -q 'not found' /tmp/recvx-link.txt; then exit 1; fi
-          echo 'Native desktop executable linked and dependencies resolved; no gameplay claim.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify software Vulkan device
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Cross-compile generated game code to Android ARM64
         shell: bash
         run: |
-          icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
-          test -n "$icd"
-          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
-          VK_ICD_FILENAMES="$icd" vulkaninfo --summary
-      - name: Boot recompiled executable with XEX only
-        shell: bash
-        env:
-          SDL_AUDIODRIVER: dummy
-          SDL_VIDEODRIVER: x11
-          XDG_SESSION_TYPE: x11
-        run: |
-          chmod +x run.sh test-boot.sh
-          mkdir -p logs
-          set +e
-          xvfb-run -a -s "-screen 0 1280x720x24" ./test-boot.sh --timeout 45 -- --debug --resolution 1280x720
-          status=$?
-          set -e
-          echo "Boot test exit status: $status"
-          if [ -f logs/test-boot-latest.log ]; then
-            echo '--- last runtime diagnostics ---'
-            tail -n 120 logs/test-boot-latest.log
-            echo '--- milestone and failure evidence ---'
-            grep -Ei 'Loading XEX image|Preparing module launch|Module prepared on thread|GPU system initialized|FIRST PRESENT|FIRST VISIBLE FRAME|invalid or unregistered function|fatal|not found|failed to open|missing file' logs/test-boot-latest.log | tail -n 80 || true
-          fi
-          echo "XEX-only boot test exit status: $status. No game assets or physical GPU available; no gameplay claim." >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
+          bash scripts/android-codegen-probe.sh
       - name: Clean local proprietary inputs and generated code
         if: always()
-        run: rm -rf game/Default.xex generated/default out/build out/stage logs/*.log
+        run: rm -rf game/Default.xex generated/default out/android-probe logs/*.log
