@@ -13,15 +13,19 @@ out="$root/out/android-probe"
 mkdir -p "$out"
 test -x "$cxx"
 test -d "$generated"
+python3 "$root/scripts/ensure-rexglue-android-headers.py" "$sdk"
 "$cxx" --version
 cat > "$out/platform.cpp" <<'CPP'
 #include <rex/platform.h>
 #include <expected>
 static_assert(REX_PLATFORM_ANDROID && REX_ARCH_ARM64);
 static_assert(sizeof(void*) == 8);
+#include <rex/chrono/chrono.h>
+#include <rex/string/numeric.h>
 extern "C" int recvx_platform_probe() {
     std::expected<int, int> result{42};
-    return *result;
+    auto parsed = rex::string::from_string<float>("1.25");
+    return *result + static_cast<int>(parsed);
 }
 CPP
 flags=(-std=c++23 -O1 -fPIC -fno-strict-aliasing -ffp-contract=off -DREX_PLATFORM_ANDROID=1
