@@ -1,4 +1,4 @@
-name: RECVX host SDK and codegen readiness
+name: RECVX native host link verification
 on:
   push:
     branches: [android-bringup]
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   host-sdk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Confirm no proprietary input
@@ -45,11 +45,11 @@ jobs:
           mkdir -p game
           git show FETCH_HEAD:Default.xex > game/Default.xex
           echo 'c552c6995462a5cefdd52c07bebd28fff4481164b19a445c636d7b54736f3c70  game/Default.xex' | sha256sum -c -
-      - name: Compile host SDK and run exact-title codegen
+      - name: Compile and link recompiled desktop game
         shell: bash
         run: |
           chmod +x build.sh scripts/*.sh
-          ./build.sh --codegen-only --release --jobs 2
+          ./build.sh --release --jobs 2
       - name: Confirm host CLI
         run: |
           .deps/rexglue-sdk/out/install/linux-amd64/bin/rexglue --version
@@ -58,7 +58,18 @@ jobs:
         run: |
           count=$(find generated/default -type f -name '*.cpp' | wc -l)
           test "$count" -gt 0
-          printf 'Codegen produced %s C++ translation units. Android runtime and APK not built.\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Codegen produced %s C++ translation units. Desktop C++ link verification; Android runtime and APK not built.\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check native executable and dynamic dependencies
+        shell: bash
+        run: |
+          stage=out/stage/linux-amd64-release
+          test -x "$stage/recvx"
+          test -f "$stage/librexruntime.so"
+          test -f "$stage/librexgpu-xenos.so"
+          file "$stage/recvx"
+          LD_LIBRARY_PATH="$PWD/$stage" ldd "$stage/recvx" | tee /tmp/recvx-link.txt
+          if grep -q 'not found' /tmp/recvx-link.txt; then exit 1; fi
+          echo 'Native desktop executable linked and dependencies resolved; no gameplay claim.' >> "$GITHUB_STEP_SUMMARY"
       - name: Clean local proprietary inputs and generated code
         if: always()
-        run: rm -rf game/Default.xex generated/default
+        run: rm -rf game/Default.xex generated/default out/build out/stage
