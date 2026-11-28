@@ -7,6 +7,8 @@ source "$ROOT_DIR/scripts/common.sh"
 
 BUILD_KIND="relwithdebinfo"
 CLEAN=0
+SDK_ONLY=0
+CODEGEN_ONLY=0
 INSTALL_DEPS=0
 JOBS="${RECVX_BUILD_JOBS:-}"
 
@@ -27,6 +29,8 @@ Build configuration:
   --relwithdebinfo  Build RelWithDebInfo (default)
   --release         Build Release
   --clean           Fresh CMake configure + clean-first build
+  --sdk-only        Build pinned host SDK only; no retail XEX required
+  --codegen-only    Build SDK and generate C++ locally; do not link host game
   --install-deps    Install missing host dependencies
   --jobs N          Parallel build jobs
   -h, --help        Show this help
@@ -50,6 +54,8 @@ while (($#)); do
     --relwithdebinfo) BUILD_KIND="relwithdebinfo" ;;
     --release) BUILD_KIND="release" ;;
     --clean) CLEAN=1 ;;
+    --sdk-only) SDK_ONLY=1 ;;
+    --codegen-only) CODEGEN_ONLY=1 ;;
     --install-deps) INSTALL_DEPS=1 ;;
     --jobs)
       require_value "$1" "${2:-}"
@@ -171,7 +177,8 @@ fi
 
 recvx_info "compiler: $CLANG_CXX (Clang $CLANG_MAJOR)"
 recvx_info "CMake: $(cmake --version | sed -n '1p')"
-recvx_verify_xex
+if ((SDK_ONLY && CODEGEN_ONLY)); then recvx_die "choose only one build phase"; fi
+if ((!SDK_ONLY)); then recvx_verify_xex; fi
 
 [[ -f "$ROOT_DIR/CMakeLists.txt" ]] || recvx_die "missing CMakeLists.txt"
 [[ -f "$ROOT_DIR/CMakePresets.json" ]] || recvx_die "missing CMakePresets.json"
@@ -293,6 +300,11 @@ recvx_info "ReXGlue CLI import: $SDK_CMAKE_CONFIG -> $REXGLUE_CLI"
 recvx_info "ReXGlue CLI: $REXGLUE_CLI ($("$REXGLUE_CLI" --version | sed -n '1p'))"
 recvx_info "ReXGlue prefix: $SDK_PREFIX"
 
+if ((SDK_ONLY)); then
+  recvx_info "SDK-only build successful (no game data used)"
+  exit 0
+fi
+
 # No title-specific guest binary patches are enabled by default.
 # Add only addresses proven against this exact XEX.
 
@@ -335,6 +347,10 @@ else
 fi
 codegen_command+=("$RECVX_MANIFEST")
 recvx_run "${codegen_command[@]}"
+if ((CODEGEN_ONLY)); then
+  recvx_info "codegen-only phase completed; generated output is local and must not be published"
+  exit 0
+fi
 
 # generated/rexglue.cmake uses $<TARGET_FILE:rex::rexglue> for its codegen
 # custom command. The installed SDK doesn't provide an imported CLI location

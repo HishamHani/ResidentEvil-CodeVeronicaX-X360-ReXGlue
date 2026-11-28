@@ -1,0 +1,36 @@
+name: RECVX host SDK readiness
+on:
+  push:
+    branches: [android-bringup]
+    paths:
+      - 'build.sh'
+      - 'scripts/**'
+      - '.github/workflows/host-sdk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm no proprietary input
+        run: |
+          test ! -f game/Default.xex
+          bash -n build.sh
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential clang-18 lld-18 git curl unzip autoconf pkg-config python3.12-venv libgtk-3-dev libx11-xcb-dev libxss-dev libvulkan-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
+      - name: Build pinned SDK without game code
+        shell: bash
+        run: |
+          chmod +x build.sh scripts/*.sh
+          ./build.sh --sdk-only --release --jobs 2
+      - name: Confirm host CLI
+        run: |
+          .deps/rexglue-sdk/out/install/linux-amd64/bin/rexglue --version
+      - name: Record host SDK readiness
+        run: |
+          echo "Host SDK compiled; no game code, Android runtime, or APK built." >> "$GITHUB_STEP_SUMMARY"
