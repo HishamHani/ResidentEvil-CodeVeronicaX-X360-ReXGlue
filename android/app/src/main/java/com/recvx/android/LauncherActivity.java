@@ -47,10 +47,14 @@ public final class LauncherActivity extends Activity {
         mode.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, modes));
         mode.setSelection(Math.min(2, Math.max(0, getSharedPreferences("perf",0).getInt("mode",0))));
         column.addView(mode);
+        CheckBox showFps=new CheckBox(this);
+        showFps.setText("Show internal FPS overlay");
+        showFps.setChecked(getSharedPreferences("perf",0).getBoolean("show_fps",true));
+        column.addView(showFps);
         play.setOnClickListener(v -> {
             int selected=mode.getSelectedItemPosition();
-            getSharedPreferences("perf",0).edit().putInt("mode",selected).apply();
-            startActivity(new Intent(this,GameActivity.class).putExtra("perf_mode",selected));
+            getSharedPreferences("perf",0).edit().putInt("mode",selected).putBoolean("show_fps",showFps.isChecked()).apply();
+            startActivity(new Intent(this,GameActivity.class).putExtra("perf_mode",selected).putExtra("show_fps",showFps.isChecked()));
         });
         column.addView(play);
         Button share=new Button(this); share.setText("Share performance log");

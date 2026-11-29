@@ -1,6 +1,11 @@
 package com.recvx.android;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.widget.TextView;
+import java.util.Locale;
 import android.view.*;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -9,6 +14,37 @@ import org.libsdl.app.SDLActivity;
 
 public final class GameActivity extends SDLActivity {
     private TouchPad touch;
+    private TextView fps;
+    private final Handler fpsHandler = new Handler(Looper.getMainLooper());
+    private long lastGuest=-1, lastHost=-1, lastTime=0;
+    private boolean fpsRunning;
+    private static native long nativeFrameCount(boolean host);
+    private final Runnable sampleFps = new Runnable() {
+        @Override public void run() {
+            if (!fpsRunning || fps==null) return;
+            try {
+                long guest=nativeFrameCount(false), host=nativeFrameCount(true);
+                long now=SystemClock.elapsedRealtime();
+                if(lastGuest>=0 && guest>=lastGuest && host>=lastHost && now>lastTime) {
+                    double dt=(now-lastTime)/1000.0;
+                    fps.setText(String.format(Locale.US,"GAME %.1f FPS  |  PRESENT %.1f", (guest-lastGuest)/dt,(host-lastHost)/dt));
+                } else fps.setText("GAME — FPS  |  PRESENT —");
+                lastGuest=guest;lastHost=host;lastTime=now;
+            } catch(UnsatisfiedLinkError e) {
+                fps.setText("FPS unavailable");
+                fpsRunning=false;return;
+            }
+            fpsHandler.postDelayed(this,1000);
+        }
+    };
+    private void startFps(){
+        if(fps==null||fpsRunning)return;
+        lastGuest=lastHost=-1;lastTime=0;fpsRunning=true;
+        fpsHandler.post(sampleFps);
+    }
+    private void stopFps(){
+        fpsRunning=false;fpsHandler.removeCallbacks(sampleFps);
+    }
     static native void nativeTouchState(int buttons,int lt,int rt,float lx,float ly,float rx,float ry);
     @Override protected String[] getLibraries(){
         return new String[]{"c++_shared","SDL3","rexruntime","recvx"};
@@ -29,8 +65,23 @@ public final class GameActivity extends SDLActivity {
         RelativeLayout.LayoutParams p=new RelativeLayout.LayoutParams(-2,-2);
         p.addRule(RelativeLayout.CENTER_HORIZONTAL);p.addRule(RelativeLayout.ALIGN_PARENT_TOP);
         mLayout.addView(toggle,p);
+        if(getIntent().getBooleanExtra("show_fps",true)){
+            fps=new TextView(this);
+            fps.setText("GAME — FPS  |  PRESENT —");
+            fps.setTextSize(11);
+            fps.setTextColor(0xfff3d18a);
+            fps.setBackgroundColor(0xb0202020);
+            fps.setPadding(12,5,12,5);
+            fps.setClickable(false);fps.setFocusable(false);
+            RelativeLayout.LayoutParams fp=new RelativeLayout.LayoutParams(-2,-2);
+            fp.addRule(RelativeLayout.CENTER_HORIZONTAL);
+            fp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+            fp.bottomMargin=Math.round(8*getResources().getDisplayMetrics().density);
+            mLayout.addView(fps,fp);
+        }
         toggle.setOnClickListener(v->{touch.releaseAll();touch.setVisibility(touch.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);});
     }
-    @Override protected void onPause(){if(touch!=null)touch.releaseAll();super.onPause();}
-    @Override protected void onDestroy(){if(touch!=null)touch.releaseAll();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();startFps();}
+    @Override protected void onPause(){stopFps();if(touch!=null)touch.releaseAll();super.onPause();}
+    @Override protected void onDestroy(){stopFps();if(touch!=null)touch.releaseAll();super.onDestroy();}
 }

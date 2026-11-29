@@ -67,3 +67,32 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
 
   if (!graphics_system_)''')
 print("Android performance overlay: optional short register polling and low-overhead swap telemetry")
+
+# Count successfully refreshed guest output and successful host present calls
+# in the already-loaded runtime, not display refresh / Java UI callbacks.
+p="src/ui/presenter.cpp"
+once(p, "#include <rex/platform.h>", """#include <rex/platform.h>
+#if REX_PLATFORM_ANDROID
+#include <jni.h>
+namespace {
+std::atomic<uint64_t> recvx_guest_frames{0};
+std::atomic<uint64_t> recvx_host_presents{0};
+}
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_recvx_android_GameActivity_nativeFrameCount(JNIEnv*, jclass, jboolean host) {
+  return static_cast<jlong>((host ? recvx_host_presents : recvx_guest_frames)
+                              .load(std::memory_order_relaxed));
+}
+#endif""")
+once(p, "    guest_output_active_last_refresh_ = true;",
+    """    guest_output_active_last_refresh_ = true;
+#if REX_PLATFORM_ANDROID
+    recvx_guest_frames.fetch_add(1, std::memory_order_relaxed);
+#endif""")
+once(p, "  PaintResult result = PaintAndPresentImpl(execute_ui_drawers);",
+    """  PaintResult result = PaintAndPresentImpl(execute_ui_drawers);
+#if REX_PLATFORM_ANDROID
+  if (result == PaintResult::kPresented || result == PaintResult::kPresentedSuboptimal)
+    recvx_host_presents.fetch_add(1, std::memory_order_relaxed);
+#endif""")
+print("Android FPS counters: successful guest refreshes and host presents")
