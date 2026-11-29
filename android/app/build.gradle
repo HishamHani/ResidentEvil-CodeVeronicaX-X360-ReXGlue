@@ -3,6 +3,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.recvx.android'
     compileSdk 35
+    ndkVersion '28.2.13676358'
     defaultConfig {
         applicationId 'com.recvx.android'
         minSdk 26
@@ -14,7 +15,9 @@ android {
     sourceSets {
         main {
             java.srcDir rootProject.file('../.deps/rexglue-sdk/thirdparty/sdl3/android-project/app/src/main/java')
-            jniLibs.srcDir rootProject.file('../out/android-runtime/build/jniLibs')
+            if (!project.hasProperty('recvxShellOnly')) {
+                jniLibs.srcDir rootProject.file('../out/android-runtime/build/jniLibs')
+            }
         }
     }
     packaging { jniLibs { useLegacyPackaging = true } }

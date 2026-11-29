@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Add locally built native libraries to a resource/DEX-only debug APK.
+The output is unsigned and must be aligned and signed by Android SDK tools.
+"""
+from pathlib import Path
+import sys
+import zipfile
+
+shell, stage, output = map(Path, sys.argv[1:])
+expected = {"librecvx.so", "librexruntime.so", "librexgpu-xenos.so",
+            "libSDL3.so", "libc++_shared.so"}
+assert {p.name for p in stage.glob("*.so")} == expected
+with zipfile.ZipFile(shell) as src, zipfile.ZipFile(output, "w", allowZip64=False) as dst:
+    names = set(src.namelist())
+    assert {"AndroidManifest.xml", "classes.dex"} <= names
+    assert not any(n.startswith("lib/") for n in names)
+    for info in src.infolist():
+        name = info.filename.upper()
+        # Remove v1 signing records; v2/v3 blocks are not ZIP members.
+        if name.startswith("META-INF/") and (name.endswith((".SF", ".RSA", ".DSA", ".EC")) or name == "META-INF/MANIFEST.MF"):
+            continue
+        dst.writestr(info, src.read(info))
+    for name in sorted(expected):
+        # Extracted native libraries are intentional for SDLActivity's loader.
+        dst.write(stage / name, "lib/arm64-v8a/" + name,
+                  compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+print("Unsigned APK assembled; signing and alignment required.")

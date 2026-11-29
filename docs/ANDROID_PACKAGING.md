@@ -1,0 +1,3 @@
+# APK packaging status
+Run 46229670497: all native game/runtime/input linkage passed, Gradle 8.9 validation passed, Java compilation, DEX and Android resources passed. AGP :app:packageDebug failed in IncrementalSplitterRunnable without a nested exception in the log. The root cause is not established.
+This revision pins NDK r28 in AGP, strips debug sections from staging copies, frees native build intermediates and logs disk/size diagnostics. It retries AGP with --stacktrace. If that fails, it builds the identical Java/resource shell without native libs, adds the five verified ARM64 libraries, aligns and signs the result using Android SDK tools, and checks APK signature and contents. No APK is published from public repositories. Device operation remains untested.

@@ -73,6 +73,15 @@ jobs:
         run: bash scripts/android-build-runtime.sh --with-game
       - name: Verify trusted Gradle installation
         run: gradle --version
+      - name: Free native build intermediates before APK packaging
+        shell: bash
+        run: |
+          df -h .
+          du -sh out/android-runtime/build/jniLibs
+          # Native linkage already passed; preserve only the staged JNI libraries.
+          find out/android-runtime/build -mindepth 1 -maxdepth 1 ! -name jniLibs -exec rm -rf {} +
+          rm -rf .deps/rexglue-sdk/out/build .deps/rexglue-sdk/out/install .deps/rexglue-sdk/out/android-arm64 generated/default game/Default.xex
+          df -h .
       - name: Package and verify experimental Android APK
         run: bash scripts/android-package-apk.sh
       - name: Upload test APK (private repository only)
