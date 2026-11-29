@@ -31,7 +31,30 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     std::vector<std::string> args{"recvx", "--gpu_plugin=xenos",
         "--game_data_root=" + game.string(), "--user_data_root=" + (root / "user").string(),
         "--cache_root=" + (root / "cache").string(), "--log_file=" + (root / "logs/recvx.log").string()};
-    for (int i = 1; i < argc; ++i) if (argv[i]) args.emplace_back(argv[i]);
+    // Consume app-only switches before the SDK command-line parser.
+    // Set defaults before starting any native worker threads.
+    const std::pair<const char*, const char*> mobile_switches[] = {
+        {"--recvx-mobile-hint=", "RECVX_MOBILE_HINT"},
+        {"--recvx-mobile-idle=", "RECVX_MOBILE_IDLE"},
+        {"--recvx-mobile-affinity=", "RECVX_MOBILE_AFFINITY"}};
+    for (const auto& option : mobile_switches) setenv(option.second, "false", 1);
+    for (int i = 1; i < argc; ++i) {
+        if (!argv[i]) continue;
+        std::string argument(argv[i]);
+        bool consumed = false;
+        for (const auto& option : mobile_switches) {
+            if (argument.starts_with(option.first)) {
+                setenv(option.second, argument.substr(std::string(option.first).size()) == "true" ? "true" : "false", 1);
+                consumed = true;
+                break;
+            }
+        }
+        if (!consumed) args.emplace_back(std::move(argument));
+    }
+    __android_log_print(ANDROID_LOG_INFO, "RECVX",
+        "Mobile settings: ADPF=%s adaptive_idle=%s affinity=%s",
+        std::getenv("RECVX_MOBILE_HINT"), std::getenv("RECVX_MOBILE_IDLE"),
+        std::getenv("RECVX_MOBILE_AFFINITY"));
     std::vector<char*> ptrs;
     for (auto& arg : args) ptrs.push_back(arg.data());
     ptrs.push_back(nullptr);
