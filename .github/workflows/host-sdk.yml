@@ -23,7 +23,8 @@ jobs:
       - name: Confirm no proprietary input
         run: |
           test ! -f game/Default.xex
-          bash -n build.sh scripts/android-build-runtime.sh
+          bash -n build.sh
+          bash -n scripts/android-build-runtime.sh
           python3 -m py_compile scripts/ensure-rexglue-android-performance.py
       - uses: actions/setup-java@v4
         with:
