@@ -690,3 +690,147 @@ once(p, """  if (write_descriptor_set_count) {
 #endif
   // Only make valid if all descriptor sets have been allocated and written""")
 print("RECVX 0.1.7 exact texture descriptor reuse applied")
+
+# 0.1.8: independent mobile scheduler and ADPF experiment. No JIT code,
+# guest timing modifications, skipped waits or GPU commands.
+p="src/graphics/command_processor.cpp"
+once(p, "void CommandProcessor::WorkerThreadMain() {",
+    """#if REX_PLATFORM_ANDROID
+namespace {
+bool RecvXMobileFlag(const char* key) {
+  const char* value = std::getenv(key);
+  return value && std::strcmp(value, "true") == 0;
+}
+void RecvXPreferFastCluster() {
+  if (!RecvXMobileFlag("RECVX_MOBILE_AFFINITY")) return;
+  cpu_set_t allowed;
+  CPU_ZERO(&allowed);
+  if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0) return;
+  long frequencies[CPU_SETSIZE] = {};
+  long highest = 0, second = 0;
+  unsigned highest_count = 0, second_count = 0;
+  for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+    if (!CPU_ISSET(cpu, &allowed)) continue;
+    char path[128];
+    std::snprintf(path, sizeof(path),
+                  "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", cpu);
+    std::ifstream input(path);
+    if (!(input >> frequencies[cpu]) || frequencies[cpu] <= 0) return;
+    if (frequencies[cpu] > highest) highest = frequencies[cpu];
+  }
+  for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+    if (!CPU_ISSET(cpu, &allowed)) continue;
+    if (frequencies[cpu] == highest) ++highest_count;
+    else if (frequencies[cpu] > second) second = frequencies[cpu];
+  }
+  if (!highest) return;
+  for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu)
+    if (CPU_ISSET(cpu, &allowed) && frequencies[cpu] == second) ++second_count;
+  // Leave a unique prime core available for the guest/OS when a fast cluster
+  // of at least two cores exists. Never expand the OS-provided allowed mask.
+  long target = (highest_count == 1 && second_count >= 2) ? second : highest;
+  if (highest_count < 2 && second_count < 2) return;
+  cpu_set_t preferred;
+  CPU_ZERO(&preferred);
+  for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu)
+    if (CPU_ISSET(cpu, &allowed) && frequencies[cpu] == target)
+      CPU_SET(cpu, &preferred);
+  int status = sched_setaffinity(0, sizeof(preferred), &preferred);
+  REXGPU_INFO("RECVX PERF: mobile_affinity status={} target_khz={}", status, target);
+}
+}  // namespace
+#endif
+void CommandProcessor::WorkerThreadMain() {
+#if REX_PLATFORM_ANDROID
+  RecvXPreferFastCluster();
+  const bool recvx_adaptive_idle = RecvXMobileFlag("RECVX_MOBILE_IDLE");
+#endif""")
+path = sdk/p
+source = path.read_text()
+includes = """#if REX_PLATFORM_ANDROID
+#include <cstdlib>
+#include <cstring>
+#include <cstdio>
+#include <fstream>
+#include <sched.h>
+#endif
+"""
+# Insert after the first platform-aware SDK include, not before platform macros.
+anchor = "namespace rex::graphics {"
+if includes not in source:
+    if source.count(anchor) != 1: raise SystemExit("Unexpected mobile scheduler namespace")
+    path.write_text(source.replace(anchor, includes + "\n" + anchor, 1))
+once(p, """        if (loop_count > 500) {
+          const int wait_time_ms = 5;""",
+    """#if REX_PLATFORM_ANDROID
+        const unsigned spin_limit = recvx_adaptive_idle ? 64 : 500;
+        const int idle_wait_ms = recvx_adaptive_idle ? 1 : 5;
+#else
+        const unsigned spin_limit = 500;
+        const int idle_wait_ms = 5;
+#endif
+        if (loop_count > spin_limit) {
+          const int wait_time_ms = idle_wait_ms;""")
+
+p="src/graphics/vulkan/command_processor.cpp"
+# Dynamic NDK API lookup keeps Android 26-30 compatible and does not need
+# a new link dependency. Only the Vulkan command thread joins this session.
+once(p, "#include <chrono>", """#include <chrono>
+#if REX_PLATFORM_ANDROID
+#include <cstdlib>
+#include <cstring>
+#include <dlfcn.h>
+#include <time.h>
+#include <unistd.h>
+#endif""")
+once(p, "struct RecvXStats {", """struct RecvXAdpfSession {
+  using Manager = void* (*)();
+  using Create = void* (*)(void*, const int32_t*, size_t, int64_t);
+  using Report = int (*)(void*, int64_t);
+  using Close = void (*)(void*);
+  void* library = nullptr;
+  void* session = nullptr;
+  Report report = nullptr;
+  Close close = nullptr;
+  int64_t previous_cpu_ns = 0;
+  static int64_t ThreadCpuNs() {
+    timespec now{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now) != 0) return 0;
+    return int64_t(now.tv_sec) * 1000000000LL + now.tv_nsec;
+  }
+  RecvXAdpfSession() {
+    const char* value = std::getenv("RECVX_MOBILE_HINT");
+    if (!value || std::strcmp(value, "true") != 0) return;
+    library = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+    if (!library) return;
+    auto manager = reinterpret_cast<Manager>(dlsym(library, "APerformanceHint_getManager"));
+    auto create = reinterpret_cast<Create>(dlsym(library, "APerformanceHint_createSession"));
+    report = reinterpret_cast<Report>(dlsym(library, "APerformanceHint_reportActualWorkDuration"));
+    close = reinterpret_cast<Close>(dlsym(library, "APerformanceHint_closeSession"));
+    if (manager && create && report && close) {
+      void* m = manager();
+      if (m) {
+        int32_t tid = int32_t(gettid());
+        session = create(m, &tid, 1, 33333333LL);
+      }
+    }
+    REXGPU_INFO("RECVX PERF: ADPF graphics command CPU session={}", session != nullptr);
+  }
+  ~RecvXAdpfSession() {
+    if (session && close) close(session);
+    if (library) dlclose(library);
+  }
+  void OnSwap() {
+    if (!session) return;
+    int64_t now = ThreadCpuNs();
+    if (now > previous_cpu_ns && previous_cpu_ns > 0)
+      report(session, now - previous_cpu_ns);
+    previous_cpu_ns = now;
+  }
+};
+struct RecvXStats {""")
+once(p, "  ++swaps;\n  auto now = PerfClock::now();", """  ++swaps;
+  static thread_local RecvXAdpfSession recvx_adpf;
+  recvx_adpf.OnSwap();
+  auto now = PerfClock::now();""")
+print("RECVX 0.1.8 mobile scheduler and Android performance hint applied")
