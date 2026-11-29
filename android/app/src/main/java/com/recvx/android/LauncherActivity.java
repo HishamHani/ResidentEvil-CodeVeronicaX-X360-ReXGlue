@@ -79,7 +79,7 @@ public final class LauncherActivity extends Activity {
         CheckBox depth=option(column,"depth_float24","Convert float24 depth in pixel shader (compatibility)",false);
         Spinner workers=choice(column,"workers","Pipeline worker count",new String[]{"Preset default","Automatic","2 workers","4 workers"},0);
         Spinner budget=choice(column,"texture_budget","Texture cache budget (soft / hard)",new String[]{"384 / 768 MB (default)","512 / 1024 MB","768 / 1536 MB"},0);
-        Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (override 3)","Original guest filtering (no override)","1x (lower quality)"},0);
+        Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (4x eligible textures)","Original guest filtering (no override)","Disable anisotropy (lower quality)"},0);
         TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
         play.setOnClickListener(v -> {
             int selected=mode.getSelectedItemPosition();
