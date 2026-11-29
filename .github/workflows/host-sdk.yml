@@ -1,4 +1,4 @@
-name: RECVX Android native Vulkan and SDL port
+name: RECVX Android complete runtime build
 on:
   push:
     branches: [android-bringup]
@@ -51,12 +51,9 @@ jobs:
           if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
           "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;28.2.13676358"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-      - name: Compile native Android SDL and Vulkan presentation
+      - name: Build Android native runtime and Xenos GPU library
         shell: bash
-        run: bash scripts/android-runtime-ui.sh
-      - name: Compile native Android runtime memory and clock
-        shell: bash
-        run: bash scripts/android-runtime-core-probe.sh
+        run: bash scripts/android-build-runtime.sh
       - name: Clean local object files
         if: always()
-        run: rm -rf out/android-ui out/android-core
+        run: rm -rf out/android-runtime
