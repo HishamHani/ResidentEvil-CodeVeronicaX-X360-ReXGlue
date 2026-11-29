@@ -66,12 +66,20 @@ public final class LauncherActivity extends Activity {
         profileDraws.setChecked(getSharedPreferences("perf",0).getBoolean("profile_draws",false));
         column.addView(profileDraws);
         TextView advanced=new TextView(this); advanced.setText("Advanced mobile options (restart game to apply)"); advanced.setTextColor(0xffdfbc72); column.addView(advanced);
-        CheckBox adpf=option(column,"adpf","Android performance hint (ADPF, Android 12+)",true);
+        CheckBox adpf=option(column,"adpf","Android performance hint (native ADPF, Android 13+)",true);
         CheckBox idle=option(column,"adaptive_idle","Adaptive GPU command idle wait",true);
         CheckBox affinity=option(column,"gpu_affinity","Prefer fast CPU cluster for GPU command thread (experimental)",false);
         CheckBox async=option(column,"async_shaders","Asynchronous shader compilation (may omit cold draws)",true);
         CheckBox cache=option(column,"shader_cache","Store compiled shaders",true);
         CheckBox fifo=option(column,"fifo_present","Prefer FIFO presentation (no immediate/mailbox)",false);
+        CheckBox geometry=option(column,"avoid_geometry","Prefer vertex shader expansion / triangle lists (experimental)",false);
+        CheckBox sparse=option(column,"sparse_memory","Vulkan sparse shared memory (if supported)",true);
+        CheckBox quickPoll=option(column,"short_poll","Short guest GPU-register waits (experimental)",false);
+        CheckBox memexport=option(column,"fast_memexport","Fast double-buffered memory export (with fallback)",true);
+        CheckBox depth=option(column,"depth_float24","Convert float24 depth in pixel shader (compatibility)",false);
+        Spinner workers=choice(column,"workers","Pipeline worker count",new String[]{"Preset default","Automatic","2 workers","4 workers"},0);
+        Spinner budget=choice(column,"texture_budget","Texture cache budget (soft / hard)",new String[]{"384 / 768 MB (default)","512 / 1024 MB","768 / 1536 MB"},0);
+        Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (override 3)","Original guest filtering (no override)","1x (lower quality)"},0);
         TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
         play.setOnClickListener(v -> {
             int selected=mode.getSelectedItemPosition();
@@ -81,7 +89,11 @@ public final class LauncherActivity extends Activity {
                 .putExtra("profile_draws",profileDraws.isChecked()).putExtra("adpf",adpf.isChecked())
                 .putExtra("adaptive_idle",idle.isChecked()).putExtra("gpu_affinity",affinity.isChecked())
                 .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
-                .putExtra("fifo_present",fifo.isChecked()));
+                .putExtra("fifo_present",fifo.isChecked()).putExtra("avoid_geometry",geometry.isChecked())
+                .putExtra("sparse_memory",sparse.isChecked()).putExtra("short_poll",quickPoll.isChecked())
+                .putExtra("fast_memexport",memexport.isChecked()).putExtra("depth_float24",depth.isChecked())
+                .putExtra("workers",workers.getSelectedItemPosition()).putExtra("texture_budget",budget.getSelectedItemPosition())
+                .putExtra("anisotropy",aniso.getSelectedItemPosition()));
         });
         column.addView(play);
         Button share=new Button(this); share.setText("Share performance log");
@@ -117,6 +129,19 @@ public final class LauncherActivity extends Activity {
         note.setTextColor(0xffbcbcbc); note.setPadding(0,dp(16),0,0); column.addView(note);
         ScrollView scroll = new ScrollView(this); scroll.addView(column); setContentView(scroll);
         refresh();
+    }
+    private Spinner choice(LinearLayout column,String key,String label,String[] values,int fallback){
+        TextView text=new TextView(this);text.setText(label);column.addView(text);
+        Spinner spinner=new Spinner(this);
+        spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,values));
+        spinner.setSelection(Math.min(values.length-1,Math.max(0,getSharedPreferences("perf",0).getInt(key,fallback))));
+        spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View view,int position,long id){
+                getSharedPreferences("perf",0).edit().putInt(key,position).apply();
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
+        column.addView(spinner);return spinner;
     }
     private CheckBox option(LinearLayout column,String key,String label,boolean fallback){
         CheckBox box=new CheckBox(this);box.setText(label);
