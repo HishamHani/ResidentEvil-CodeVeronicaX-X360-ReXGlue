@@ -780,16 +780,17 @@ once(p, "#include <chrono>", """#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <android/performance_hint.h>
 #include <time.h>
 #include <unistd.h>
 #endif""")
 once(p, "struct RecvXStats {", """struct RecvXAdpfSession {
-  using Manager = void* (*)();
-  using Create = void* (*)(void*, const int32_t*, size_t, int64_t);
-  using Report = int (*)(void*, int64_t);
-  using Close = void (*)(void*);
+  using Manager = decltype(&APerformanceHint_getManager);
+  using Create = decltype(&APerformanceHint_createSession);
+  using Report = decltype(&APerformanceHint_reportActualWorkDuration);
+  using Close = decltype(&APerformanceHint_closeSession);
   void* library = nullptr;
-  void* session = nullptr;
+  APerformanceHintSession* session = nullptr;
   Report report = nullptr;
   Close close = nullptr;
   int64_t previous_cpu_ns = 0;
@@ -808,7 +809,7 @@ once(p, "struct RecvXStats {", """struct RecvXAdpfSession {
     report = reinterpret_cast<Report>(dlsym(library, "APerformanceHint_reportActualWorkDuration"));
     close = reinterpret_cast<Close>(dlsym(library, "APerformanceHint_closeSession"));
     if (manager && create && report && close) {
-      void* m = manager();
+      APerformanceHintManager* m = manager();
       if (m) {
         int32_t tid = int32_t(gettid());
         session = create(m, &tid, 1, 33333333LL);
