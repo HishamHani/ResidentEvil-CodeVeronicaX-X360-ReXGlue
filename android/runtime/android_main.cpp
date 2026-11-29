@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <utility>
 #include "touch_gamepad.h"
 
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
