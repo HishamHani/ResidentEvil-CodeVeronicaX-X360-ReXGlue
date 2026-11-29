@@ -51,8 +51,11 @@ public final class GameActivity extends SDLActivity {
     }
     @Override protected String[] getArguments(){
         int mode=getIntent().getIntExtra("perf_mode",0);
-        return new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode>0?"true":"false"),
-            "--vulkan_submit_on_primary_buffer_end="+(mode==2?"false":"true")};
+        int split=mode==3?128:mode==4?512:0;
+        return new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode==1||mode==2?"true":"false"),
+            "--vulkan_submit_on_primary_buffer_end="+(mode==2?"false":"true"),
+            "--recvx_midframe_draws="+split,
+            "--clear_memory_page_state="+(mode==5?"false":"true")};
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);

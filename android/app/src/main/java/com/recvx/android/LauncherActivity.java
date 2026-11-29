@@ -43,9 +43,10 @@ public final class LauncherActivity extends Activity {
         play = new Button(this); play.setText("Start experimental game");
         TextView modeLabel=new TextView(this); modeLabel.setText("Performance test mode"); column.addView(modeLabel);
         Spinner mode=new Spinner(this);
-        String[] modes={"Standard (optimized CPU)", "Short GPU polling", "Short polling + batched submission"};
+        String[] modes={"Standard (optimized CPU)", "Short GPU polling", "Short polling + batched submission",
+            "Mobile split (128 draws)", "Mobile split (512 draws)", "Skip page refresh (experimental)"};
         mode.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, modes));
-        mode.setSelection(Math.min(2, Math.max(0, getSharedPreferences("perf",0).getInt("mode",0))));
+        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",0))));
         column.addView(mode);
         CheckBox showFps=new CheckBox(this);
         showFps.setText("Show internal FPS overlay");

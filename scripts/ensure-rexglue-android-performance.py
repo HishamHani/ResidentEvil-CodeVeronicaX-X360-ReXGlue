@@ -56,8 +56,12 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
   auto now = PerfClock::now();
   double seconds = std::chrono::duration<double>(now - sample_start).count();
   if (seconds >= 5.0) {
-    REXGPU_INFO("RECVX PERF: guest swaps/s={:.1f} mean_interval_ms={:.1f}",
-                swaps / seconds, seconds * 1000.0 / swaps);
+    REXGPU_INFO("RECVX PERF: guest swaps/s={:.1f} mean_interval_ms={:.1f} draw_calls/frame={:.1f} draw_wall_ms/frame={:.2f} swap_wall_ms/frame={:.2f} midframe_submits/frame={:.2f}",
+                swaps / seconds, seconds * 1000.0 / swaps,
+                double(recvx_stats.draw_calls) / swaps,
+                recvx_stats.draw_ms / swaps, recvx_stats.swap_ms / swaps,
+                double(recvx_stats.split_submits) / swaps);
+    recvx_stats = {};
     swaps = 0;
     sample_start = now;
   }
@@ -96,3 +100,134 @@ once(p, "  PaintResult result = PaintAndPresentImpl(execute_ui_drawers);",
     recvx_host_presents.fetch_add(1, std::memory_order_relaxed);
 #endif""")
 print("Android FPS counters: successful guest refreshes and host presents")
+
+# Mobile GPU scheduling experiment, based on the same idea as XenDroid's
+# vulkan_mid_frame_submission_draws. Implemented using ReXGlue's own
+# submission and lifetime guards; no emulator CPU/JIT code is imported.
+p="src/graphics/vulkan/command_processor.cpp"
+once(p, "namespace rex::graphics::vulkan {\n\nnamespace {",
+    """#if REX_PLATFORM_ANDROID
+REXCVAR_DEFINE_INT32(recvx_midframe_draws, 0, "GPU/Vulkan",
+                    "Experimental mid-frame submission draw threshold; 0 disables")
+    .range(0, 4096)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#endif
+namespace rex::graphics::vulkan {
+
+namespace {
+#if REX_PLATFORM_ANDROID
+struct RecvXStats {
+  uint64_t draw_calls = 0;
+  uint64_t split_submits = 0;
+  double draw_ms = 0;
+  double swap_ms = 0;
+};
+thread_local RecvXStats recvx_stats;
+struct RecvXTimer {
+  using Clock = std::chrono::steady_clock;
+  double& total;
+  Clock::time_point start = Clock::now();
+  ~RecvXTimer() {
+    total += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+  }
+};
+#endif""")
+once(p, """bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t index_count,
+                                       IndexBufferInfo* index_buffer_info,
+                                       bool major_mode_explicit) {""",
+    """bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t index_count,
+                                       IndexBufferInfo* index_buffer_info,
+                                       bool major_mode_explicit) {
+#if REX_PLATFORM_ANDROID
+  ++recvx_stats.draw_calls;
+  RecvXTimer recvx_draw_timer{recvx_stats.draw_ms};
+#endif""")
+once(p, """  return true;
+}
+
+bool VulkanCommandProcessor::IssueDraw_MemexportReadbackFullPath""",
+    """#if REX_PLATFORM_ANDROID
+  // Count actual raster draw completions within the current submission.
+  // A new submission (including ordinary primary-buffer submits) resets the count.
+  static thread_local uint64_t counted_submission = UINT64_MAX;
+  static thread_local uint32_t draws_in_submission = 0;
+  const uint64_t current_submission = GetCurrentSubmission();
+  if (counted_submission != current_submission) {
+    counted_submission = current_submission;
+    draws_in_submission = 0;
+  }
+  ++draws_in_submission;
+  const int32_t threshold = REXCVAR_GET(recvx_midframe_draws);
+  if (threshold > 0 && draws_in_submission >= uint32_t(threshold) &&
+      submission_open_ && !scratch_buffer_used_ && CanEndSubmissionImmediately()) {
+    if (!EndSubmission(false)) return false;
+    ++recvx_stats.split_submits;
+    draws_in_submission = 0;
+  }
+#endif
+  return true;
+}
+
+bool VulkanCommandProcessor::IssueDraw_MemexportReadbackFullPath""")
+once(p, """  vertex_buffers_in_sync_[0] = 0;
+  vertex_buffers_in_sync_[1] = 0;
+
+  if (!graphics_system_)""",
+    """#if REX_PLATFORM_ANDROID
+  RecvXTimer recvx_swap_timer{recvx_stats.swap_ms};
+#endif
+  vertex_buffers_in_sync_[0] = 0;
+  vertex_buffers_in_sync_[1] = 0;
+
+  if (!graphics_system_)""")
+
+# Separately track CPU command processor wait wall time (not GPU timestamps).
+p="src/graphics/command_processor.cpp"
+once(p, "#include <cinttypes>", "#include <cinttypes>\n#include <chrono>")
+once(p, "namespace {\n\nReadbackResolveMode ParseReadbackResolveMode",
+    """namespace {
+#if REX_PLATFORM_ANDROID
+using RecvXWaitClock = std::chrono::steady_clock;
+thread_local double recvx_wait_ms = 0;
+thread_local uint64_t recvx_wait_packets = 0;
+thread_local uint64_t recvx_wait_frames = 0;
+thread_local auto recvx_wait_sample = RecvXWaitClock::now();
+struct RecvXWaitTimer {
+  RecvXWaitClock::time_point begin = RecvXWaitClock::now();
+  ~RecvXWaitTimer() {
+    recvx_wait_ms += std::chrono::duration<double, std::milli>(
+        RecvXWaitClock::now() - begin).count();
+    ++recvx_wait_packets;
+  }
+};
+#endif
+
+ReadbackResolveMode ParseReadbackResolveMode""")
+once(p, """  // wait until a register or memory location is a specific value
+
+  uint32_t wait_info""",
+    """#if REX_PLATFORM_ANDROID
+  RecvXWaitTimer recvx_wait_timer;
+#endif
+  // wait until a register or memory location is a specific value
+
+  uint32_t wait_info""")
+once(p, """  IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
+
+  ++counter_;""",
+    """  IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
+#if REX_PLATFORM_ANDROID
+  ++recvx_wait_frames;
+  auto recvx_now = RecvXWaitClock::now();
+  if (recvx_now - recvx_wait_sample >= std::chrono::seconds(5)) {
+    REXGPU_INFO("RECVX PERF: wait_reg_mem_packets/frame={:.1f} wait_reg_mem_wall_ms/frame={:.2f}",
+                double(recvx_wait_packets) / recvx_wait_frames,
+                recvx_wait_ms / recvx_wait_frames);
+    recvx_wait_sample = recvx_now;
+    recvx_wait_frames = recvx_wait_packets = 0;
+    recvx_wait_ms = 0;
+  }
+#endif
+
+  ++counter_;""")
+print("RECVX mobile scheduling and command processor timing applied")

@@ -1,4 +1,4 @@
-name: RECVX Android performance test APK
+name: RECVX Android mobile GPU test APK
 on:
   push:
     branches: [android-bringup]
@@ -88,7 +88,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-performance-test
+          name: RECVX-Android-mobile-gpu-test
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
