@@ -25,7 +25,8 @@ mkdir -p "$out"
 cmake -S android/runtime -B "$out/build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
-  -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release -DRECVX_BUILD_GAME="$with_game"
+  -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release -DRECVX_BUILD_GAME="$with_game" \
+  -DRECVX_GUEST_ARMV82="${RECVX_GUEST_ARMV82:-ON}"
 targets=(rexruntime rexgpu-xenos)
 if [[ "$with_game" == ON ]]; then targets+=(recvx); fi
 cmake --build "$out/build" --target "${targets[@]}" --parallel 2 -- -k 15
