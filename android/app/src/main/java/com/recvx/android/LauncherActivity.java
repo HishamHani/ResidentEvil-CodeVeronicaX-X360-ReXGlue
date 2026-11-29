@@ -44,18 +44,26 @@ public final class LauncherActivity extends Activity {
         TextView modeLabel=new TextView(this); modeLabel.setText("Performance test mode"); column.addView(modeLabel);
         Spinner mode=new Spinner(this);
         String[] modes={"Standard (optimized CPU)", "Short GPU polling", "Short polling + batched submission",
-            "Mobile split (128 draws)", "Mobile split (512 draws)", "Skip page refresh (experimental)"};
+            "Mobile split (128 draws)", "Mobile split (512 draws)", "Skip page refresh (experimental)",
+            "Adreno balanced (recommended test)", "Two shader workers only",
+            "Direct fence polling only", "Deferred submission + 1024 draws"};
         mode.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, modes));
-        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",0))));
+        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",6))));
         column.addView(mode);
         CheckBox showFps=new CheckBox(this);
         showFps.setText("Show internal FPS overlay");
         showFps.setChecked(getSharedPreferences("perf",0).getBoolean("show_fps",true));
         column.addView(showFps);
+        CheckBox profileDraws=new CheckBox(this);
+        profileDraws.setText("Detailed draw timing (diagnostic; may reduce FPS)");
+        profileDraws.setChecked(getSharedPreferences("perf",0).getBoolean("profile_draws",false));
+        column.addView(profileDraws);
         play.setOnClickListener(v -> {
             int selected=mode.getSelectedItemPosition();
-            getSharedPreferences("perf",0).edit().putInt("mode",selected).putBoolean("show_fps",showFps.isChecked()).apply();
-            startActivity(new Intent(this,GameActivity.class).putExtra("perf_mode",selected).putExtra("show_fps",showFps.isChecked()));
+            getSharedPreferences("perf",0).edit().putInt("mode",selected).putBoolean("show_fps",showFps.isChecked())
+                .putBoolean("profile_draws",profileDraws.isChecked()).apply();
+            startActivity(new Intent(this,GameActivity.class).putExtra("perf_mode",selected).putExtra("show_fps",showFps.isChecked())
+                .putExtra("profile_draws",profileDraws.isChecked()));
         });
         column.addView(play);
         Button share=new Button(this); share.setText("Share performance log");

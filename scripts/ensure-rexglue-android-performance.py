@@ -61,6 +61,10 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
                 double(recvx_stats.draw_calls) / swaps,
                 recvx_stats.draw_ms / swaps, recvx_stats.swap_ms / swaps,
                 double(recvx_stats.split_submits) / swaps);
+    REXGPU_INFO("RECVX PERF: queue_submits/frame={:.1f} queue_submit_wall_ms/frame={:.2f} fence_polls/frame={:.1f} blocking_fence_waits/frame={:.1f} blocking_fence_wall_ms/frame={:.2f} draw_profile={}",
+                double(recvx_stats.queue_submits) / swaps, recvx_stats.queue_submit_ms / swaps,
+                double(recvx_stats.fence_polls) / swaps, double(recvx_stats.blocking_waits) / swaps,
+                recvx_stats.blocking_wait_ms / swaps, REXCVAR_GET(recvx_profile_draws));
     recvx_stats = {};
     swaps = 0;
     sample_start = now;
@@ -107,6 +111,12 @@ print("Android FPS counters: successful guest refreshes and host presents")
 p="src/graphics/vulkan/command_processor.cpp"
 once(p, "namespace rex::graphics::vulkan {\n\nnamespace {",
     """#if REX_PLATFORM_ANDROID
+REXCVAR_DEFINE_BOOL(recvx_direct_fence_status, false, "GPU/Vulkan",
+                    "Use nonblocking fence status query for Android submission reclamation")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(recvx_profile_draws, false, "GPU/Vulkan",
+                    "Measure CPU wall time of each draw; diagnostic only")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_INT32(recvx_midframe_draws, 0, "GPU/Vulkan",
                     "Experimental mid-frame submission draw threshold; 0 disables")
     .range(0, 4096)
@@ -121,14 +131,21 @@ struct RecvXStats {
   uint64_t split_submits = 0;
   double draw_ms = 0;
   double swap_ms = 0;
+  uint64_t queue_submits = 0;
+  uint64_t fence_polls = 0;
+  uint64_t blocking_waits = 0;
+  double queue_submit_ms = 0;
+  double blocking_wait_ms = 0;
 };
 thread_local RecvXStats recvx_stats;
 struct RecvXTimer {
   using Clock = std::chrono::steady_clock;
   double& total;
-  Clock::time_point start = Clock::now();
+  bool active = true;
+  Clock::time_point start = active ? Clock::now() : Clock::time_point{};
   ~RecvXTimer() {
-    total += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    if (active)
+      total += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
   }
 };
 #endif""")
@@ -140,7 +157,7 @@ once(p, """bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type
                                        bool major_mode_explicit) {
 #if REX_PLATFORM_ANDROID
   ++recvx_stats.draw_calls;
-  RecvXTimer recvx_draw_timer{recvx_stats.draw_ms};
+  RecvXTimer recvx_draw_timer{recvx_stats.draw_ms, REXCVAR_GET(recvx_profile_draws)};
 #endif""")
 once(p, """  return true;
 }
@@ -231,3 +248,45 @@ once(p, """  IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
 
   ++counter_;""")
 print("RECVX mobile scheduling and command processor timing applied")
+
+# Mobile 0.1.3: use Vulkan's nonblocking fence query when requested.
+# Retain ordered reclamation, real blocking waits and all device-loss handling.
+# Queue telemetry separates CPU driver/queue-lock cost from actual GPU time.
+p="src/graphics/vulkan/command_processor.cpp"
+once(p, """    VkResult fence_status =
+        dfn.vkWaitForFences(device, 1, &submissions_in_flight_fences_[fences_awaited], VK_TRUE, 0);""",
+    """    VkResult fence_status;
+#if REX_PLATFORM_ANDROID
+    ++recvx_stats.fence_polls;
+    if (REXCVAR_GET(recvx_direct_fence_status)) {
+      fence_status = dfn.vkGetFenceStatus(device, submissions_in_flight_fences_[fences_awaited]);
+    } else
+#endif
+    {
+      fence_status =
+          dfn.vkWaitForFences(device, 1, &submissions_in_flight_fences_[fences_awaited], VK_TRUE, 0);
+    }""")
+once(p, """    VkResult wait_result =
+        dfn.vkWaitForFences(device, uint32_t(await_submission - submission_completed_),
+                            submissions_in_flight_fences_.data(), VK_TRUE, UINT64_MAX);""",
+    """    VkResult wait_result;
+    {
+#if REX_PLATFORM_ANDROID
+      ++recvx_stats.blocking_waits;
+      RecvXTimer recvx_fence_timer{recvx_stats.blocking_wait_ms};
+#endif
+      wait_result =
+          dfn.vkWaitForFences(device, uint32_t(await_submission - submission_completed_),
+                              submissions_in_flight_fences_.data(), VK_TRUE, UINT64_MAX);
+    }""")
+once(p, """      ui::vulkan::VulkanDevice::Queue::Acquisition queue_acquisition =
+          vulkan_device->AcquireQueue(vulkan_device->queue_family_graphics_compute(), 0);
+      submit_result = dfn.vkQueueSubmit(queue_acquisition.queue(), 1, &submit_info, fence);""",
+    """#if REX_PLATFORM_ANDROID
+      ++recvx_stats.queue_submits;
+      RecvXTimer recvx_submit_timer{recvx_stats.queue_submit_ms};
+#endif
+      ui::vulkan::VulkanDevice::Queue::Acquisition queue_acquisition =
+          vulkan_device->AcquireQueue(vulkan_device->queue_family_graphics_compute(), 0);
+      submit_result = dfn.vkQueueSubmit(queue_acquisition.queue(), 1, &submit_info, fence);""")
+print("RECVX mobile 0.1.3 fence polling and queue timing applied")
