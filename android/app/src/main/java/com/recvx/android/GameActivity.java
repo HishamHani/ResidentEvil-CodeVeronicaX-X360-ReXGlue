@@ -60,7 +60,14 @@ public final class GameActivity extends SDLActivity {
         boolean directFence=balanced||mode==8;
         int split=mode==21?1300:(mode==14||mode==22)?0:(mode==18||mode==20||mode==23)?1024:(mode==12||mobile)?4096:mode==11?256:mode==3?128:mode==4?512:(balanced||mode==9?1024:0);
         int shaderWorkers=mode==15?4:(balanced||mode==7?2:-1);
-        return new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode==1||mode==2),
+        int workers=getIntent().getIntExtra("workers",0);
+        if(workers==1)shaderWorkers=-1;else if(workers==2)shaderWorkers=2;else if(workers==3)shaderWorkers=4;
+        int budget=getIntent().getIntExtra("texture_budget",0);
+        int soft=budget==2?768:budget==1?512:384;
+        int hard=budget==2?1536:budget==1?1024:768;
+        int aniso=getIntent().getIntExtra("anisotropy",0);
+        boolean expand=getIntent().getBooleanExtra("avoid_geometry",false);
+        return new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode==1||mode==2||getIntent().getBooleanExtra("short_poll",false)),
             "--vulkan_submit_on_primary_buffer_end="+(!deferred),
             "--recvx_midframe_draws="+split,
             "--vulkan_pipeline_creation_threads="+shaderWorkers,
@@ -76,6 +83,15 @@ public final class GameActivity extends SDLActivity {
             "--vulkan_allow_present_mode_immediate="+(!getIntent().getBooleanExtra("fifo_present",false)),
             "--vulkan_allow_present_mode_mailbox="+(!getIntent().getBooleanExtra("fifo_present",false)),
             "--vulkan_allow_present_mode_fifo_relaxed="+(!getIntent().getBooleanExtra("fifo_present",false)),
+            "--vulkan_sparse_shared_memory="+getIntent().getBooleanExtra("sparse_memory",true),
+            "--vulkan_force_expand_point_sprites_in_vs="+expand,
+            "--vulkan_force_expand_rectangle_lists_in_vs="+expand,
+            "--vulkan_force_convert_quad_lists_to_triangle_lists="+expand,
+            "--readback_memexport_fast="+getIntent().getBooleanExtra("fast_memexport",true),
+            "--depth_float24_convert_in_pixel_shader="+getIntent().getBooleanExtra("depth_float24",false),
+            "--texture_cache_memory_limit_soft="+soft,
+            "--texture_cache_memory_limit_hard="+hard,
+            "--anisotropic_override="+(aniso==1?-1:aniso==2?0:3),
             "--recvx-mobile-hint="+getIntent().getBooleanExtra("adpf",true),
             "--recvx-mobile-idle="+getIntent().getBooleanExtra("adaptive_idle",true),
             "--recvx-mobile-affinity="+getIntent().getBooleanExtra("gpu_affinity",false)};
