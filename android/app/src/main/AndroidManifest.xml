@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.vulkan.level" android:required="true" android:version="1"/>
+    <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+    <application android:label="RECVX" android:theme="@android:style/Theme.Material.NoActionBar"
+        android:allowBackup="false" android:hardwareAccelerated="true"
+        android:enableOnBackInvokedCallback="false">
+        <activity android:name=".LauncherActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".GameActivity" android:exported="false" android:process=":game"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode|locale|layoutDirection|fontScale|density"
+            android:preferMinimalPostProcessing="true" android:keepScreenOn="true"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"/>
+    </application>
+</manifest>

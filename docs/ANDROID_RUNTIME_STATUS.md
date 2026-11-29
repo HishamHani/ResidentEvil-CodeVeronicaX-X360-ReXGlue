@@ -1,6 +1,4 @@
-# Android runtime status
-- 208/208 generated game units compiled for ARM64 (46210736081).
-- SDL/Vulkan units compiled and surface adapter linked (46212984135).
-- Android runtime and Xenos shared libraries linked with strict undefined-symbol checking (46216223066).
-- Next gate: link all game objects and the real ReXApp host into librecvx.so, export SDL_main, and stage one shared SDL3 library plus runtime and GPU plugin. Android plugin lookup uses the packaged-library namespace; configuration and logs use app-private storage.
-- This workflow uses the existing exact XEX solely for local code generation; it does not publish generated code, compiled game libraries or APKs. No Android UI/installer, imported assets, device boot or gameplay claim yet. App-private files/game will be the initial game folder.
+# Experimental APK build
+Run 46217725891 verified full Android game linkage and SDL_main export. This stage packages the native libraries in an experimental debug APK. The launcher imports the user's exact extracted game folder through Android's document tree picker, checks Default.xex SHA-256 and requires BHCV. It does not bundle retail data. The APK contains recompiled game machine code, so CI uploads the APK only in a private repository. For local builds, supply your own XEX, run host codegen then scripts/android-build-runtime.sh --with-game and scripts/android-package-apk.sh with NDK r28 and Gradle 8.9 installed.
+
+Touch controls: original basic multi-touch Xbox overlay inspired by https://github.com/dzakyraf/pes2017-recomp (GPL-3.0-only), not copied from its APK or source. SDL virtual pad is marked synthetic in ReXGlue so it merges with physical player 0. Physical gamepads use existing SDL input handling. Overlay opacity and manual hide are provided. Layout editing, automatic hiding, rumble and device compatibility are not verified or completed. First device boot, full rendering, audio, save functionality, input and performance remain untested. Debug signing keys may differ between CI builds.

@@ -1,4 +1,4 @@
-name: RECVX Android integrated native game link
+name: RECVX Android experimental APK
 on:
   push:
     branches: [android-bringup]
@@ -64,6 +64,23 @@ jobs:
       - name: Link game, runtime, SDL and Xenos GPU
         shell: bash
         run: bash scripts/android-build-runtime.sh --with-game
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Package and verify experimental Android APK
+        run: bash scripts/android-package-apk.sh
+      - name: Upload test APK (private repository only)
+        if: ${{ github.event.repository.private == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: RECVX-Android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
       - name: Clean local object files
         if: always()
-        run: rm -rf out/android-runtime game/Default.xex generated/default .deps/rexglue-sdk/out/android-arm64
+        run: rm -rf out/android-runtime game/Default.xex generated/default .deps/rexglue-sdk/out/android-arm64 android/app/build

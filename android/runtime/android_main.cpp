@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include "touch_gamepad.h"
 
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
     const char* internal = SDL_GetAndroidInternalStoragePath();
@@ -51,7 +52,10 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     for (size_t i = 0; i < std::min(options.size(), remaining.size()); ++i)
         parsed[options[i]] = remaining[i];
     app->SetParsedArguments(std::move(parsed));
-    int result = app->OnInitialize() ? context.RunMainMessageLoop() : EXIT_FAILURE;
+    bool initialized = app->OnInitialize();
+    if (initialized) recvx::StartTouchGamepad();
+    int result = initialized ? context.RunMainMessageLoop() : EXIT_FAILURE;
+    recvx::StopTouchGamepad();
     app->InvokeOnDestroy();
     return result;
 }

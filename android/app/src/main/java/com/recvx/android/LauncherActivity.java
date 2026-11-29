@@ -1,0 +1,137 @@
+package com.recvx.android;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.DocumentsContract;
+import android.view.Gravity;
+import android.widget.*;
+import java.io.*;
+import java.security.MessageDigest;
+import java.util.Locale;
+
+public final class LauncherActivity extends Activity {
+    private static final int PICK = 10;
+    private static final String EXPECTED = "c552c6995462a5cefdd52c07bebd28fff4481164b19a445c636d7b54736f3c70";
+    private TextView status;
+    private Button play, choose;
+    private boolean busy;
+    private File game() { return new File(getFilesDir(), "game"); }
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(24),dp(32),dp(24),dp(24));
+        column.setBackgroundColor(Color.rgb(25,26,29));
+        TextView title = new TextView(this);
+        title.setText("Resident Evil\nCode: Veronica X");
+        title.setTextColor(0xffdfbc72); title.setTextSize(27);
+        column.addView(title);
+        status = new TextView(this);
+        status.setTextColor(0xffdddddd); status.setPadding(0,dp(16),0,dp(16));
+        column.addView(status);
+        choose = new Button(this); choose.setText("Import extracted game folder");
+        choose.setOnClickListener(v -> {
+            if (!busy) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK);
+        });
+        column.addView(choose);
+        play = new Button(this); play.setText("Start experimental game");
+        play.setOnClickListener(v -> startActivity(new Intent(this,GameActivity.class)));
+        column.addView(play);
+        TextView opacity = new TextView(this); opacity.setText("Touch overlay opacity"); column.addView(opacity);
+        SeekBar slider = new SeekBar(this); slider.setMax(80);
+        slider.setProgress(getSharedPreferences("controls",0).getInt("opacity",45));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar s){}
+            public void onStopTrackingTouch(SeekBar s){}
+            public void onProgressChanged(SeekBar s,int p,boolean u){
+                if(u)getSharedPreferences("controls",0).edit().putInt("opacity",p).apply();
+            }
+        });
+        column.addView(slider);
+        TextView note = new TextView(this);
+        note.setText("Experimental build. Select the folder containing Default.xex and BHCV. Only your local files are used. No game files are included in this importer. Full gameplay, audio, controls and performance are unverified.");
+        note.setTextColor(0xffbcbcbc); note.setPadding(0,dp(16),0,0); column.addView(note);
+        ScrollView scroll = new ScrollView(this); scroll.addView(column); setContentView(scroll);
+        refresh();
+    }
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private void refresh() {
+        boolean ready = new File(game(),"Default.xex").isFile() && new File(game(),"BHCV").isDirectory()
+            && new File(game(),".recvx-verified").isFile();
+        play.setEnabled(!busy && ready); choose.setEnabled(!busy);
+        if(!busy) status.setText(ready ? "Game folder imported. Ready for boot test." : "Import your own extracted Xbox 360 game folder.");
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK || result!=RESULT_OK || data==null || data.getData()==null || busy)return;
+        Uri tree=data.getData(); busy=true; refresh(); status.setText("Copying game files…");
+        new Thread(()->{
+            File temp=new File(getFilesDir(),"game-import");
+            File backup=new File(getFilesDir(),"game-previous");
+            String message;
+            try {
+                if(!game().exists() && backup.exists() && !backup.renameTo(game()))
+                    throw new IOException("Could not restore previous game");
+                delete(temp); if(!temp.mkdirs())throw new IOException("Cannot create import folder");
+                copyTree(tree,DocumentsContract.getTreeDocumentId(tree),temp,0);
+                File xex=new File(temp,"Default.xex");
+                if(!xex.isFile() || !new File(temp,"BHCV").isDirectory())
+                    throw new IOException("Select the root folder containing Default.xex and BHCV");
+                if(!EXPECTED.equals(hash(xex)))throw new IOException("Default.xex differs from the supported version");
+                if(!new File(temp,".recvx-verified").createNewFile())throw new IOException("Cannot mark import verified");
+                delete(backup);
+                if(game().exists() && !game().renameTo(backup))throw new IOException("Cannot replace previous import");
+                if(!temp.renameTo(game())){
+                    if(backup.exists())backup.renameTo(game());
+                    throw new IOException("Cannot activate imported folder");
+                }
+                delete(backup); message="Game imported and XEX hash verified.";
+            }catch(Exception e){
+                delete(temp); message="Import failed: "+e.getMessage();
+            }
+            final String text=message;
+            runOnUiThread(()->{busy=false;refresh();status.setText(text);});
+        },"game-import").start();
+    }
+    private void copyTree(Uri tree,String id,File dest,int depth)throws Exception{
+        if(depth>64)throw new IOException("Folder nesting too deep");
+        Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
+        String[] cols={DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE};
+        try(Cursor c=getContentResolver().query(children,cols,null,null,null)){
+            if(c==null)throw new IOException("Cannot read folder");
+            byte[] buf=new byte[256*1024];
+            while(c.moveToNext()){
+                String child=c.getString(0),name=c.getString(1),mime=c.getString(2);
+                if(name==null||name.isEmpty()||name.equals(".")||name.equals("..")||name.contains("/")||name.contains("\\")||name.equals(".recvx-verified"))
+                    throw new IOException("Invalid file name");
+                File target=new File(dest,name);
+                if(target.exists())throw new IOException("Duplicate file: "+name);
+                if(DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)){
+                    if(!target.mkdir())throw new IOException("Cannot create folder "+name);
+                    copyTree(tree,child,target,depth+1);
+                }else{
+                    Uri uri=DocumentsContract.buildDocumentUriUsingTree(tree,child);
+                    try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(target)){
+                        if(in==null)throw new IOException("Cannot open "+name);
+                        int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                    }
+                }
+            }
+        }
+    }
+    private static String hash(File f)throws Exception{
+        MessageDigest d=MessageDigest.getInstance("SHA-256");
+        try(InputStream in=new FileInputStream(f)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)d.update(b,0,n);}
+        StringBuilder s=new StringBuilder();for(byte b:d.digest())s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();
+    }
+    private static void delete(File f){
+        File[] children=f.listFiles();if(children!=null)for(File c:children)delete(c);
+        if(f.exists())f.delete();
+    }
+}

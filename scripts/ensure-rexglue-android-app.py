@@ -50,3 +50,12 @@ once("src/core/filesystem_posix.cpp",
   if (const char* files = SDL_GetAndroidInternalStoragePath()) return files;
 #endif""")
 print("Android app overlay: single SDL shared library, native plugin loader, writable paths.")
+
+once("src/input/sdl/sdl_input_driver.cpp",
+    "    info.synthetic = false;",
+    """#if REX_PLATFORM_ANDROID
+    info.synthetic = info.name == "RECVX Touch Controller" &&
+        SDL_IsJoystickVirtual(SDL_GetJoystickID(SDL_GetGamepadJoystick(controller.sdl)));
+#else
+    info.synthetic = false;
+#endif""")

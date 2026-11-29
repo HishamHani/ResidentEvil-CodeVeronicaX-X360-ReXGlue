@@ -26,6 +26,7 @@ if(RECVX_BUILD_GAME)
     add_subdirectory("${ROOT}/android/guest" "${CMAKE_CURRENT_BINARY_DIR}/guest")
     add_library(recvx SHARED
         "${CMAKE_CURRENT_LIST_DIR}/android_main.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/touch_gamepad.cpp"
         "${ROOT}/src/main.cpp"
         "${ROOT}/.deps/rexglue-sdk/src/ui/rex_app.cpp")
     set_target_properties(recvx PROPERTIES
