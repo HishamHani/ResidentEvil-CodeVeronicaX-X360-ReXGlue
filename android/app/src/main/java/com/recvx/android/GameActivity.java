@@ -92,6 +92,9 @@ public final class GameActivity extends SDLActivity {
             "--texture_cache_memory_limit_soft="+soft,
             "--texture_cache_memory_limit_hard="+hard,
             "--anisotropic_override="+(aniso==1?-1:aniso==2?0:3),
+            "--recvx-driver-dir="+getIntent().getStringExtra("driver_dir"),
+            "--recvx-driver-name="+getIntent().getStringExtra("driver_name"),
+            "--recvx-driver-hooks="+getApplicationInfo().nativeLibraryDir,
             "--recvx-mobile-hint="+getIntent().getBooleanExtra("adpf",true),
             "--recvx-mobile-idle="+getIntent().getBooleanExtra("adaptive_idle",true),
             "--recvx-mobile-affinity="+getIntent().getBooleanExtra("gpu_affinity",false)};
