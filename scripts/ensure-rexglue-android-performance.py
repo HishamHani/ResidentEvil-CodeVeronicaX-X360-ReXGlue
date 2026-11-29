@@ -75,10 +75,10 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
     REXGPU_INFO("RECVX PERF: constant_checks/frame={:.1f} unchanged_constant_writes/frame={:.1f} constant_reuse={}",
                 double(recvx_stats.constant_checks) / swaps,
                 double(recvx_stats.constant_unchanged) / swaps, REXCVAR_GET(recvx_reuse_constants));
-    REXGPU_INFO("RECVX PERF: texture_set_checks/frame={:.1f} texture_set_hits/frame={:.1f} descriptor_updates/frame={:.1f} bindings_wall_ms/frame={:.2f} texture_reuse={}",
+    REXGPU_INFO("RECVX PERF: texture_set_checks/frame={:.1f} texture_set_hits/frame={:.1f} descriptor_updates/frame={:.1f} bindings_wall_ms/frame={:.2f} texture_reuse={} texture_rebinds_avoided/frame={:.1f}",
                 double(recvx_stats.texture_set_checks) / swaps, double(recvx_stats.texture_set_hits) / swaps,
                 double(recvx_stats.descriptor_update_calls) / swaps, recvx_stats.binding_ms / swaps,
-                REXCVAR_GET(recvx_reuse_texture_sets));
+                REXCVAR_GET(recvx_reuse_texture_sets), double(recvx_stats.texture_rebinds_avoided) / swaps);
     recvx_stats = {};
     swaps = 0;
     sample_start = now;
@@ -170,6 +170,7 @@ struct RecvXStats {
   uint64_t texture_set_checks = 0;
   uint64_t texture_set_hits = 0;
   uint64_t descriptor_update_calls = 0;
+  uint64_t texture_rebinds_avoided = 0;
   double binding_ms = 0;
 };
 thread_local RecvXStats recvx_stats;
@@ -626,6 +627,16 @@ once(p, """  // Write the new descriptor sets.
         }
       }
       if (same) {
+        const uint32_t bit = UINT32_C(1) << set_index;
+        // The upstream pipeline/layout and command-buffer transitions have
+        // already invalidated their bound mask. Restore only a binding that
+        // was valid before this function invalidated texture values and
+        // whose immutable set handle is exactly the same.
+        if ((recvx_pre_texture_bound & bit) &&
+            current_graphics_descriptor_sets_[set_index] == cached.set) {
+          current_graphics_descriptor_sets_bound_up_to_date_ |= bit;
+          ++recvx_stats.texture_rebinds_avoided;
+        }
         current_graphics_descriptor_sets_[set_index] = cached.set;
         current_graphics_descriptor_set_values_up_to_date_ |= UINT32_C(1) << set_index;
         ++recvx_stats.texture_set_hits;
@@ -835,3 +846,16 @@ once(p, "  ++swaps;\n  auto now = PerfClock::now();", """  ++swaps;
   recvx_adpf.OnSwap();
   auto now = PerfClock::now();""")
 print("RECVX 0.1.8 mobile scheduler and Android performance hint applied")
+
+# Snapshot only the valid previously bound sets before the original code
+# conservatively marks textures dirty. Exact handle/layout comparison follows
+# in the 0.1.7 immutable cache lookup. No restore across command resets.
+p="src/graphics/vulkan/command_processor.cpp"
+once(p, "  // TODO(Triang3l): Reuse texture and sampler bindings if not changed.",
+    """#if REX_PLATFORM_ANDROID
+  const uint32_t recvx_pre_texture_bound =
+      current_graphics_descriptor_sets_bound_up_to_date_ &
+      current_graphics_descriptor_set_values_up_to_date_;
+#endif
+  // TODO(Triang3l): Reuse texture and sampler bindings if not changed.""")
+print("RECVX 0.1.8 exact texture rebind avoidance applied")
