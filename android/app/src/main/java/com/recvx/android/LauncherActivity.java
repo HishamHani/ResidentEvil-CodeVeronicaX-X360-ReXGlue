@@ -51,9 +51,11 @@ public final class LauncherActivity extends Activity {
             "Adreno large batches (recommended)", "Deferred frame (no forced splits)",
             "Large batches + 4 shader workers", "Large batches + legacy render passes",
             "Constant reuse + large batches", "Constant reuse + 1024 draws",
-            "Texture + constant reuse (recommended)", "Texture + constant reuse + 1024 draws"};
+            "Texture + constant reuse (recommended)", "Texture + constant reuse + 1024 draws",
+            "Mobile Native (1300 draws)", "Mobile Native (no forced splits)",
+            "Mobile Native (1024 draws)", "Mobile Native (4096 draws)"};
         mode.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, modes));
-        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",19))));
+        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",21))));
         column.addView(mode);
         CheckBox showFps=new CheckBox(this);
         showFps.setText("Show internal FPS overlay");
@@ -63,12 +65,23 @@ public final class LauncherActivity extends Activity {
         profileDraws.setText("Detailed draw timing (diagnostic; may reduce FPS)");
         profileDraws.setChecked(getSharedPreferences("perf",0).getBoolean("profile_draws",false));
         column.addView(profileDraws);
+        TextView advanced=new TextView(this); advanced.setText("Advanced mobile options (restart game to apply)"); advanced.setTextColor(0xffdfbc72); column.addView(advanced);
+        CheckBox adpf=option(column,"adpf","Android performance hint (ADPF, Android 12+)",true);
+        CheckBox idle=option(column,"adaptive_idle","Adaptive GPU command idle wait",true);
+        CheckBox affinity=option(column,"gpu_affinity","Prefer fast CPU cluster for GPU command thread (experimental)",false);
+        CheckBox async=option(column,"async_shaders","Asynchronous shader compilation (may omit cold draws)",true);
+        CheckBox cache=option(column,"shader_cache","Store compiled shaders",true);
+        CheckBox fifo=option(column,"fifo_present","Prefer FIFO presentation (no immediate/mailbox)",false);
+        TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
         play.setOnClickListener(v -> {
             int selected=mode.getSelectedItemPosition();
             getSharedPreferences("perf",0).edit().putInt("mode",selected).putBoolean("show_fps",showFps.isChecked())
                 .putBoolean("profile_draws",profileDraws.isChecked()).apply();
             startActivity(new Intent(this,GameActivity.class).putExtra("perf_mode",selected).putExtra("show_fps",showFps.isChecked())
-                .putExtra("profile_draws",profileDraws.isChecked()));
+                .putExtra("profile_draws",profileDraws.isChecked()).putExtra("adpf",adpf.isChecked())
+                .putExtra("adaptive_idle",idle.isChecked()).putExtra("gpu_affinity",affinity.isChecked())
+                .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
+                .putExtra("fifo_present",fifo.isChecked()));
         });
         column.addView(play);
         Button share=new Button(this); share.setText("Share performance log");
@@ -104,6 +117,12 @@ public final class LauncherActivity extends Activity {
         note.setTextColor(0xffbcbcbc); note.setPadding(0,dp(16),0,0); column.addView(note);
         ScrollView scroll = new ScrollView(this); scroll.addView(column); setContentView(scroll);
         refresh();
+    }
+    private CheckBox option(LinearLayout column,String key,String label,boolean fallback){
+        CheckBox box=new CheckBox(this);box.setText(label);
+        box.setChecked(getSharedPreferences("perf",0).getBoolean(key,fallback));
+        box.setOnCheckedChangeListener((button,checked)->getSharedPreferences("perf",0).edit().putBoolean(key,checked).apply());
+        column.addView(box);return box;
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void refresh() {
