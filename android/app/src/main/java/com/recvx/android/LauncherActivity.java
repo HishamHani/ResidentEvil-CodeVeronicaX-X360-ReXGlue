@@ -66,7 +66,7 @@ public final class LauncherActivity extends Activity {
                 f.seek(start); byte[] bytes=new byte[(int)(f.length()-start)];f.readFully(bytes);
                 String data=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
                 StringBuilder perf=new StringBuilder();
-                for(String line:data.split("\\r?\\n"))if(line.contains("RECVX PERF:"))perf.append(line).append('\\n');
+                for(String line:data.split("\\r?\\n"))if(line.contains("RECVX PERF:"))perf.append(line).append('\n');
                 String report=perf.length()>0?perf.toString():data;
                 Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT,"RECVX performance").putExtra(Intent.EXTRA_TEXT,report);
