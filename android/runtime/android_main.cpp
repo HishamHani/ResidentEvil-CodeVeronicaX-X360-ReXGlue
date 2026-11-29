@@ -39,9 +39,13 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
         {"--recvx-mobile-idle=", "RECVX_MOBILE_IDLE"},
         {"--recvx-mobile-affinity=", "RECVX_MOBILE_AFFINITY"}};
     for (const auto& option : mobile_switches) setenv(option.second, "false", 1);
+    std::string driver_dir, driver_name, driver_hooks;
     for (int i = 1; i < argc; ++i) {
         if (!argv[i]) continue;
         std::string argument(argv[i]);
+        if (argument.starts_with("--recvx-driver-dir=")) { driver_dir = argument.substr(std::string("--recvx-driver-dir=").size()); continue; }
+        if (argument.starts_with("--recvx-driver-name=")) { driver_name = argument.substr(std::string("--recvx-driver-name=").size()); continue; }
+        if (argument.starts_with("--recvx-driver-hooks=")) { driver_hooks = argument.substr(std::string("--recvx-driver-hooks=").size()); continue; }
         bool consumed = false;
         for (const auto& option : mobile_switches) {
             if (argument.starts_with(option.first)) {
@@ -56,6 +60,19 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
         "Mobile settings: ADPF=%s adaptive_idle=%s affinity=%s",
         std::getenv("RECVX_MOBILE_HINT"), std::getenv("RECVX_MOBILE_IDLE"),
         std::getenv("RECVX_MOBILE_AFFINITY"));
+    unsetenv("RECVX_DRIVER_DIR"); unsetenv("RECVX_DRIVER_NAME"); unsetenv("RECVX_DRIVER_HOOKS");
+    std::filesystem::path imported(driver_dir);
+    if (!driver_dir.empty() && !driver_name.empty() && !driver_hooks.empty() &&
+        imported.parent_path() == root / "gpu-drivers" &&
+        std::filesystem::path(driver_name).filename() == driver_name &&
+        std::filesystem::is_regular_file(imported / driver_name, ec) && !ec) {
+        auto dir = imported.string() + "/";
+        setenv("RECVX_DRIVER_DIR", dir.c_str(), 1);
+        setenv("RECVX_DRIVER_NAME", driver_name.c_str(), 1);
+        setenv("RECVX_DRIVER_HOOKS", driver_hooks.c_str(), 1);
+        // Keep system and each installed driver shader caches isolated.
+        args[4] = "--cache_root=" + (root / "cache-drivers" / imported.filename()).string();
+    }
     std::vector<char*> ptrs;
     for (auto& arg : args) ptrs.push_back(arg.data());
     ptrs.push_back(nullptr);
