@@ -1,5 +1,6 @@
-# Android runtime progress
-- Run 46210736081: 208/208 game translation units compiled for ARM64.
-- Run 46212984135: six SDL/Vulkan source files compiled and native window adapter linked; memory and clock also compiled.
-- This change attempts the full SDK runtime and GPU plugin build via Android CMake, without fetching or embedding the retail XEX. It adds Android cooperative fiber context switching using AAPCS64 callee-saved registers, SP, FPCR/FPSR; it is a compile/link test only, not a device test.
-- Android lacks robust pthread mutex support, so the existing ordinary mutex branch is used; forced thread termination recovery is not yet validated and must be addressed before claiming stability. Fiber switching, Android lifecycle, audio, guest linkage and full rendering need on-device tests. No playable APK is produced by this workflow.
+# Android runtime status
+- Full guest compilation: 208/208 Android AArch64 objects (run 46210736081).
+- SDL/Vulkan source compilation and surface adapter linkage passed (run 46212984135).
+- Full runtime build 46214358697 reached the shared-library linker, failing with one reported undefined symbol: rex::filesystem::OpenAndroidContentFileDescriptor.
+- Added an Android Storage Access Framework implementation using SDL JNI access, ContentResolver.openFileDescriptor and ParcelFileDescriptor.detachFd. The caller owns the descriptor. URI permission is enforced by Android; no fallback to unrestricted paths.
+- Runtime and GPU plugin linkage are being retried with strict undefined-symbol checks intact. JNI calls, file descriptor behavior, fiber switching and GPU presentation are not yet tested on an actual Android device. No playable APK yet.

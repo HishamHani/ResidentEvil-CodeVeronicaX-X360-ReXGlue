@@ -12,7 +12,10 @@ set(REXGLUE_ENABLE_FIDELITYFX OFF CACHE BOOL "" FORCE)
 set(REXGLUE_USE_VULKAN ON CACHE BOOL "" FORCE)
 set(REXGLUE_USE_D3D12 OFF CACHE BOOL "" FORCE)
 add_subdirectory("${ROOT}/.deps/rexglue-sdk" rexglue-sdk)
-target_sources(rexcore PRIVATE "${CMAKE_CURRENT_LIST_DIR}/fiber_switch.S")
+target_sources(rexcore PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/fiber_switch.S"
+    "${CMAKE_CURRENT_LIST_DIR}/filesystem_android.cpp")
+target_link_libraries(rexcore PRIVATE SDL3::SDL3)
 target_link_libraries(rexruntime PRIVATE android log dl)
 target_link_options(rexruntime PRIVATE -Wl,--no-undefined)
 target_link_options(rexgpu-xenos PRIVATE -Wl,--no-undefined)
