@@ -50,15 +50,15 @@ public final class GameActivity extends SDLActivity {
         return new String[]{"c++_shared","SDL3","rexruntime","recvx"};
     }
     @Override protected String[] getArguments(){
-        int mode=getIntent().getIntExtra("perf_mode",19);
+        int mode=getIntent().getIntExtra("perf_mode",21);
         boolean reuse=mode>=10&&mode<=12;
-        boolean textureReuse=mode==19||mode==20;
+        boolean textureReuse=mode>=19&&mode<=24;
         boolean constantReuse=mode==17||mode==18||textureReuse;
-        boolean mobile=mode>=13&&mode<=20;
+        boolean mobile=mode>=13&&mode<=24;
         boolean balanced=mode==6||reuse||mobile;
         boolean deferred=mode==2||balanced||mode==9;
         boolean directFence=balanced||mode==8;
-        int split=mode==14?0:(mode==18||mode==20)?1024:(mode==12||mobile)?4096:mode==11?256:mode==3?128:mode==4?512:(balanced||mode==9?1024:0);
+        int split=mode==21?1300:(mode==14||mode==22)?0:(mode==18||mode==20||mode==23)?1024:(mode==12||mobile)?4096:mode==11?256:mode==3?128:mode==4?512:(balanced||mode==9?1024:0);
         int shaderWorkers=mode==15?4:(balanced||mode==7?2:-1);
         return new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode==1||mode==2),
             "--vulkan_submit_on_primary_buffer_end="+(!deferred),
@@ -70,7 +70,15 @@ public final class GameActivity extends SDLActivity {
             "--recvx_reuse_texture_sets="+textureReuse,
             "--vulkan_dynamic_rendering="+(mode!=16),
             "--recvx_profile_draws="+getIntent().getBooleanExtra("profile_draws",false),
-            "--clear_memory_page_state="+(mode!=5)};
+            "--clear_memory_page_state="+(mode!=5),
+            "--async_shader_compilation="+getIntent().getBooleanExtra("async_shaders",true),
+            "--store_shaders="+getIntent().getBooleanExtra("shader_cache",true),
+            "--vulkan_allow_present_mode_immediate="+(!getIntent().getBooleanExtra("fifo_present",false)),
+            "--vulkan_allow_present_mode_mailbox="+(!getIntent().getBooleanExtra("fifo_present",false)),
+            "--vulkan_allow_present_mode_fifo_relaxed="+(!getIntent().getBooleanExtra("fifo_present",false)),
+            "--recvx-mobile-hint="+getIntent().getBooleanExtra("adpf",true),
+            "--recvx-mobile-idle="+getIntent().getBooleanExtra("adaptive_idle",true),
+            "--recvx-mobile-affinity="+getIntent().getBooleanExtra("gpu_affinity",false)};
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
