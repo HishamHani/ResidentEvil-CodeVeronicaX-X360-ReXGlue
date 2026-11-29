@@ -24,7 +24,7 @@ if ! gradle -p android --no-daemon --stacktrace assembleDebug; then
   rm -rf android/app/build
   gradle -p android --no-daemon --stacktrace -PrecvxShellOnly assembleDebug
   test -s "$apk"
-  # Repack the compiled manifest, DEX and resources with the five verified
+  # Repack the compiled manifest, DEX and resources with the ten verified
   # native libraries, then zipalign and sign using Android SDK tools.
   unsigned="$root/out/android-runtime/unsigned.apk"
   aligned="$root/out/android-runtime/aligned.apk"
@@ -43,13 +43,14 @@ python3 - "$apk" <<'PY'
 import sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     names=set(z.namelist())
-    expected={"librecvx.so","librexruntime.so","librexgpu-xenos.so","libSDL3.so","libc++_shared.so"}
+    expected={"librecvx.so","librexruntime.so","librexgpu-xenos.so","libSDL3.so","libc++_shared.so",
+              "libadrenotools.so","libmain_hook.so","libhook_impl.so","libfile_redirect_hook.so","libgsl_alloc_hook.so"}
     assert {"lib/arm64-v8a/"+name for name in expected} <= names
     assert not any(name.lower().endswith(".xex") for name in names)
     assert not any(name.startswith("lib/") and not name.startswith("lib/arm64-v8a/") for name in names)
-    print("All five native libraries packaged; no raw XEX inside APK.")
+    print("All ten native libraries packaged; no raw XEX inside APK.")
 PY
 sha256sum "$apk"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-  echo "Experimental APK built, signature and five ARM64 libraries verified. No device test. Upload restricted to private repositories because recompiled game code is included." >> "$GITHUB_STEP_SUMMARY"
+  echo "Experimental APK built, signature and ten ARM64 libraries verified. No device test. Upload restricted to private repositories because recompiled game code is included." >> "$GITHUB_STEP_SUMMARY"
 fi
