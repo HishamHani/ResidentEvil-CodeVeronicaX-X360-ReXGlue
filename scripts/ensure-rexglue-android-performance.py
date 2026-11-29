@@ -72,6 +72,9 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
     REXGPU_INFO("RECVX PERF: pipeline_end_wall_ms/frame={:.2f} upload_flush_wall_ms/frame={:.2f} command_finalize_wall_ms/frame={:.2f} page_refresh_wall_ms/frame={:.2f}",
                 recvx_stats.pipeline_end_ms / swaps, recvx_stats.flush_ms / swaps,
                 recvx_stats.finalize_ms / swaps, recvx_stats.page_refresh_ms / swaps);
+    REXGPU_INFO("RECVX PERF: constant_checks/frame={:.1f} unchanged_constant_writes/frame={:.1f} constant_reuse={}",
+                double(recvx_stats.constant_checks) / swaps,
+                double(recvx_stats.constant_unchanged) / swaps, REXCVAR_GET(recvx_reuse_constants));
     recvx_stats = {};
     swaps = 0;
     sample_start = now;
@@ -118,6 +121,9 @@ print("Android FPS counters: successful guest refreshes and host presents")
 p="src/graphics/vulkan/command_processor.cpp"
 once(p, "namespace rex::graphics::vulkan {\n\nnamespace {",
     """#if REX_PLATFORM_ANDROID
+REXCVAR_DEFINE_BOOL(recvx_reuse_constants, false, "GPU/Vulkan",
+                    "Preserve constant buffer validity when register data is unchanged")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(recvx_direct_fence_status, false, "GPU/Vulkan",
                     "Use nonblocking fence status query for Android submission reclamation")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -152,6 +158,8 @@ struct RecvXStats {
   double flush_ms = 0;
   double finalize_ms = 0;
   double page_refresh_ms = 0;
+  uint64_t constant_checks = 0;
+  uint64_t constant_unchanged = 0;
 };
 thread_local RecvXStats recvx_stats;
 struct RecvXTimer {
@@ -453,3 +461,101 @@ once(p, """    if (REXCVAR_GET(clear_memory_page_state) && shared_memory_) {
       shared_memory_->SetSystemPageBlocksValidWithGpuDataWritten();
     }""")
 print("RECVX 0.1.5 submission phase profiling applied")
+
+# 0.1.6: independently implement the same-value constant-buffer validity
+# principle found in XenDroid. All writes still occur. Fetch-related texture
+# invalidation and vertex residency invalidation remain intact (addresses
+# can be unchanged while the underlying guest memory has been written).
+p="src/graphics/vulkan/command_processor.cpp"
+once(p, """void VulkanCommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
+  CommandProcessor::WriteRegister(index, value);""",
+    """void VulkanCommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
+#if REX_PLATFORM_ANDROID
+  bool unchanged = false;
+  if (REXCVAR_GET(recvx_reuse_constants) &&
+      ((index >= XE_GPU_REG_SHADER_CONSTANT_000_X && index <= XE_GPU_REG_SHADER_CONSTANT_511_W) ||
+       (index >= XE_GPU_REG_SHADER_CONSTANT_BOOL_000_031 && index <= XE_GPU_REG_SHADER_CONSTANT_LOOP_31) ||
+       (index >= XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0 && index <= XE_GPU_REG_SHADER_CONSTANT_FETCH_31_5))) {
+    ++recvx_stats.constant_checks;
+    unchanged = register_file_->values[index] == value;
+    recvx_stats.constant_unchanged += unchanged;
+  }
+#else
+  constexpr bool unchanged = false;
+#endif
+  CommandProcessor::WriteRegister(index, value);""")
+once(p, """  if (index >= XE_GPU_REG_SHADER_CONSTANT_000_X && index <= XE_GPU_REG_SHADER_CONSTANT_511_W) {
+    if (frame_open_) {""",
+    """  if (index >= XE_GPU_REG_SHADER_CONSTANT_000_X && index <= XE_GPU_REG_SHADER_CONSTANT_511_W) {
+    if (frame_open_ && !unchanged) {""")
+once(p, """    current_constant_buffers_up_to_date_ &=
+        ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferBoolLoop);
+  } else if (index >= XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0""",
+    """    if (!unchanged) {
+      current_constant_buffers_up_to_date_ &=
+          ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferBoolLoop);
+    }
+  } else if (index >= XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0""")
+once(p, """    current_constant_buffers_up_to_date_ &=
+        ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferFetch);
+    if (texture_cache_) {
+      texture_cache_->TextureFetchConstantWritten""",
+    """    if (!unchanged) {
+      current_constant_buffers_up_to_date_ &=
+          ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferFetch);
+    }
+    if (texture_cache_) {
+      texture_cache_->TextureFetchConstantWritten""")
+once(p, """  uint32_t end_index = start_index + num_registers - 1;
+
+  auto range_has_any_constant_usage""",
+    """  uint32_t end_index = start_index + num_registers - 1;
+
+  // Stop at the first difference; the existing bulk endian conversion still
+  // performs every guest register write. Check only supported constant ranges.
+  auto range_unchanged = [&]() -> bool {
+#if REX_PLATFORM_ANDROID
+    if (REXCVAR_GET(recvx_reuse_constants)) {
+      ++recvx_stats.constant_checks;
+      for (uint32_t i = 0; i < num_registers; ++i) {
+        if (register_file_->values[start_index + i] != memory::load_and_swap<uint32_t>(base + i))
+          return false;
+      }
+      ++recvx_stats.constant_unchanged;
+      return true;
+    }
+#endif
+    return false;
+  };
+
+  auto range_has_any_constant_usage""")
+once(p, """    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+    if (frame_open_) {
+      uint32_t first_float_constant""",
+    """    const bool unchanged_range = frame_open_ && range_unchanged();
+    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+    if (frame_open_ && !unchanged_range) {
+      uint32_t first_float_constant""")
+once(p, """    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+    current_constant_buffers_up_to_date_ &=
+        ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferBoolLoop);
+    return;""",
+    """    const bool unchanged_range = range_unchanged();
+    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+    if (!unchanged_range) {
+      current_constant_buffers_up_to_date_ &=
+          ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferBoolLoop);
+    }
+    return;""")
+once(p, """    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+    current_constant_buffers_up_to_date_ &=
+        ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferFetch);
+    uint32_t first_fetch_dword""",
+    """    const bool unchanged_range = range_unchanged();
+    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+    if (!unchanged_range) {
+      current_constant_buffers_up_to_date_ &=
+          ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferFetch);
+    }
+    uint32_t first_fetch_dword""")
+print("RECVX 0.1.6 constant buffer reuse applied")
