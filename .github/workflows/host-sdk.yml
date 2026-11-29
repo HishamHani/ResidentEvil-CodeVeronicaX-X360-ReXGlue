@@ -1,4 +1,4 @@
-name: RECVX Android ARM64 full guest compilation
+name: RECVX Android native Vulkan and SDL port
 on:
   push:
     branches: [android-bringup]
@@ -39,27 +39,11 @@ jobs:
           clang++ --version
           printf '#include <expected>\nint main(){std::expected<int,int> x{42}; return *x != 42;}\n' | clang++-20 -std=c++23 -x c++ - -o /tmp/expected-check
           /tmp/expected-check
-      - name: Read exact user-supplied XEX from existing main commit
-        shell: bash
-        run: |
-          git fetch --no-tags --depth=1 origin 5d3af14c3ab02b5ec4cdd5352a3a7be1c17c1cbe
-          mkdir -p game
-          git show FETCH_HEAD:Default.xex > game/Default.xex
-          echo 'c552c6995462a5cefdd52c07bebd28fff4481164b19a445c636d7b54736f3c70  game/Default.xex' | sha256sum -c -
-      - name: Generate exact-title C++ on host
+      - name: Build pinned SDK without game data
         shell: bash
         run: |
           chmod +x build.sh scripts/*.sh
-          ./build.sh --codegen-only --release --jobs 2
-      - name: Confirm host CLI
-        run: |
-          .deps/rexglue-sdk/out/install/linux-amd64/bin/rexglue --version
-      - name: Verify code generation output
-        shell: bash
-        run: |
-          count=$(find generated/default -type f -name '*.cpp' | wc -l)
-          test "$count" -gt 0
-          printf 'Codegen produced %s C++ translation units. Android target compilation probe follows.\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+          ./build.sh --sdk-only --release --jobs 2
       - name: Install Android NDK
         shell: bash
         run: |
@@ -67,14 +51,12 @@ jobs:
           if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
           "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;28.2.13676358"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-      - name: Cross-compile all generated game code to Android ARM64
+      - name: Compile native Android SDL and Vulkan presentation
         shell: bash
-        run: |
-          bash scripts/android-build-guest.sh
-      - name: Compile Android runtime memory and clock sources
+        run: bash scripts/android-runtime-ui.sh
+      - name: Compile native Android runtime memory and clock
         shell: bash
-        run: |
-          bash scripts/android-runtime-core-probe.sh
-      - name: Clean local proprietary inputs and generated code
+        run: bash scripts/android-runtime-core-probe.sh
+      - name: Clean local object files
         if: always()
-        run: rm -rf game/Default.xex generated/default out/android-probe out/android-guest out/android-core logs/*.log
+        run: rm -rf out/android-ui out/android-core
