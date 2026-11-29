@@ -64,4 +64,13 @@ once(p,"""  XE_VULKAN_LOAD_LOADER_FUNCTION(vkGetInstanceProcAddr);
 #if REX_PLATFORM_ANDROID
   }
 #endif""")
+
+p="src/ui/vulkan/vulkan_device.cpp"
+once(p,"""  REXLOG_INFO(
+      "Vulkan device '{}': API {}.{}.{}, vendor 0x{:04X}, device 0x{:04X}, "
+      "driver version 0x{:X}",""","""  REXLOG_INFO(
+      "RECVX PERF: Vulkan device '{}': API {}.{}.{}, vendor 0x{:04X}, device 0x{:04X}, "
+      "driver version 0x{:X}",""")
+once(p,'    REXLOG_INFO("* driverName: {}", properties_1_2_KHR_driver_properties.driverName);',
+       '    REXLOG_INFO("RECVX PERF: driverName: {}", properties_1_2_KHR_driver_properties.driverName);')
 print("RECVX app-private custom Vulkan driver loader applied")
