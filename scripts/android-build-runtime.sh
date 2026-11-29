@@ -9,6 +9,11 @@ python3 scripts/ensure-rexglue-android-headers.py "$sdk"
 python3 scripts/ensure-rexglue-android-memory.py "$sdk"
 python3 scripts/ensure-rexglue-android-ui.py "$sdk"
 python3 scripts/ensure-rexglue-android-runtime.py "$sdk"
+with_game=OFF
+if [[ "${1:-}" == "--with-game" ]]; then
+  with_game=ON
+  python3 scripts/ensure-rexglue-android-app.py "$sdk"
+fi
 tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 mkdir -p "$out"
 # Check fiber implementation linkage before larger SDK compilation.
@@ -19,8 +24,10 @@ mkdir -p "$out"
 cmake -S android/runtime -B "$out/build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
-  -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release
-cmake --build "$out/build" --target rexruntime rexgpu-xenos --parallel 2 -- -k 15
+  -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release -DRECVX_BUILD_GAME="$with_game"
+targets=(rexruntime rexgpu-xenos)
+if [[ "$with_game" == ON ]]; then targets+=(recvx); fi
+cmake --build "$out/build" --target "${targets[@]}" --parallel 2 -- -k 15
 for lib in librexruntime.so librexgpu-xenos.so; do
   path="$sdk/out/android-arm64/$lib"
   test -s "$path"
@@ -28,3 +35,20 @@ for lib in librexruntime.so librexgpu-xenos.so; do
   "$tools/llvm-readelf" -d "$path" | grep NEEDED
 done
 echo "Android runtime and GPU shared libraries linked. Guest library linkage and app integration remain untested."
+
+if [[ "$with_game" == ON ]]; then
+  stage="$out/build/jniLibs/arm64-v8a"
+  for lib in librecvx.so librexruntime.so librexgpu-xenos.so libSDL3.so; do
+    test -s "$stage/$lib"
+    "$tools/llvm-readelf" -h "$stage/$lib" | grep 'Machine:.*AArch64'
+    "$tools/llvm-readelf" -d "$stage/$lib" | grep NEEDED
+  done
+  "$tools/llvm-nm" -D --defined-only "$stage/librecvx.so" > "$out/game-symbols.txt"
+  grep -E ' [TW] SDL_main$' "$out/game-symbols.txt"
+  "$tools/llvm-readelf" -d "$stage/librecvx.so" | grep 'NEEDED.*librexruntime.so'
+  "$tools/llvm-readelf" -d "$stage/librexruntime.so" | grep 'NEEDED.*libSDL3.so'
+  echo "Game library linked with SDL_main and complete native runtime. No APK or on-device test yet."
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    echo "Android ARM64 game + runtime + GPU + shared SDL linked; SDL_main exported. No APK published or device boot claimed." >> "$GITHUB_STEP_SUMMARY"
+  fi
+fi

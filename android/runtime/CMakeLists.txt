@@ -19,3 +19,32 @@ target_link_libraries(rexcore PRIVATE SDL3::SDL3)
 target_link_libraries(rexruntime PRIVATE android log dl)
 target_link_options(rexruntime PRIVATE -Wl,--no-undefined)
 target_link_options(rexgpu-xenos PRIVATE -Wl,--no-undefined)
+
+# Optional exact-title game library. No game data is bundled.
+option(RECVX_BUILD_GAME "Link the generated game into an Android SDL application" OFF)
+if(RECVX_BUILD_GAME)
+    add_subdirectory("${ROOT}/android/guest" "${CMAKE_CURRENT_BINARY_DIR}/guest")
+    add_library(recvx SHARED
+        "${CMAKE_CURRENT_LIST_DIR}/android_main.cpp"
+        "${ROOT}/src/main.cpp"
+        "${ROOT}/.deps/rexglue-sdk/src/ui/rex_app.cpp")
+    set_target_properties(recvx PROPERTIES
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/game")
+    target_include_directories(recvx PRIVATE
+        "${ROOT}" "${ROOT}/src" "${ROOT}/generated/default"
+        "${ROOT}/.deps/rexglue-sdk/thirdparty/imgui")
+    target_compile_definitions(recvx PRIVATE REXGLUE_BUILD_CONFIG="$<CONFIG>")
+    target_compile_options(recvx PRIVATE -O2 -fno-char8_t -fno-strict-aliasing -ffp-contract=off)
+    target_link_libraries(recvx PRIVATE
+        "$<LINK_LIBRARY:WHOLE_ARCHIVE,recvx_guest>" rexruntime SDL3::SDL3 android log dl)
+    target_link_options(recvx PRIVATE -Wl,--no-undefined)
+    add_dependencies(recvx rexgpu-xenos)
+    add_custom_command(TARGET recvx POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/jniLibs/arm64-v8a"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:recvx>" "$<TARGET_FILE:rexruntime>"
+            "$<TARGET_FILE:rexgpu-xenos>" "$<TARGET_FILE:SDL3::SDL3>"
+            "${CMAKE_BINARY_DIR}/jniLibs/arm64-v8a"
+        VERBATIM)
+endif()

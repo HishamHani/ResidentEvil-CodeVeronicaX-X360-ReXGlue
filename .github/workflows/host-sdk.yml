@@ -1,4 +1,4 @@
-name: RECVX Android complete runtime build
+name: RECVX Android integrated native game link
 on:
   push:
     branches: [android-bringup]
@@ -6,6 +6,7 @@ on:
       - 'build.sh'
       - 'scripts/**'
       - 'android/**'
+      - 'src/**'
       - '.github/workflows/host-sdk.yml'
   workflow_dispatch:
 permissions:
@@ -44,6 +45,15 @@ jobs:
         run: |
           chmod +x build.sh scripts/*.sh
           ./build.sh --sdk-only --release --jobs 2
+      - name: Generate game code with exact user-supplied XEX
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin 5d3af14c3ab02b5ec4cdd5352a3a7be1c17c1cbe
+          mkdir -p game
+          git show FETCH_HEAD:Default.xex > game/Default.xex
+          echo 'c552c6995462a5cefdd52c07bebd28fff4481164b19a445c636d7b54736f3c70  game/Default.xex' | sha256sum -c -
+          .deps/rexglue-sdk/out/install/linux-amd64/bin/rexglue codegen recvx_manifest.toml
+          test -f generated/default/recvx_init.h
       - name: Install Android NDK
         shell: bash
         run: |
@@ -51,9 +61,9 @@ jobs:
           if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
           "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;28.2.13676358"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-      - name: Build Android native runtime and Xenos GPU library
+      - name: Link game, runtime, SDL and Xenos GPU
         shell: bash
-        run: bash scripts/android-build-runtime.sh
+        run: bash scripts/android-build-runtime.sh --with-game
       - name: Clean local object files
         if: always()
-        run: rm -rf out/android-runtime
+        run: rm -rf out/android-runtime game/Default.xex generated/default .deps/rexglue-sdk/out/android-arm64
