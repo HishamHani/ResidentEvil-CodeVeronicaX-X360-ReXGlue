@@ -24,6 +24,13 @@ jobs:
         run: |
           test ! -f game/Default.xex
           bash -n build.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - name: Install host dependencies
         run: |
           sudo apt-get update
@@ -64,13 +71,8 @@ jobs:
       - name: Link game, runtime, SDL and Xenos GPU
         shell: bash
         run: bash scripts/android-build-runtime.sh --with-game
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Verify trusted Gradle installation
+        run: gradle --version
       - name: Package and verify experimental Android APK
         run: bash scripts/android-package-apk.sh
       - name: Upload test APK (private repository only)
