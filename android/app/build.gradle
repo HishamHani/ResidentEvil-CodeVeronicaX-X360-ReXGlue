@@ -5,11 +5,11 @@ android {
     compileSdk 35
     ndkVersion '28.2.13676358'
     defaultConfig {
-        applicationId 'com.recvx.android.perf4'
+        applicationId 'com.recvx.android.perf5'
         minSdk 26
         targetSdk 35
-        versionCode 5
-        versionName '0.1.4-draw-reuse'
+        versionCode 6
+        versionName '0.1.5-large-batches'
         ndk { abiFilters 'arm64-v8a' }
     }
     sourceSets {

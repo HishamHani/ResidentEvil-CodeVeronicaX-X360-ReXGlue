@@ -47,9 +47,11 @@ public final class LauncherActivity extends Activity {
             "Mobile split (128 draws)", "Mobile split (512 draws)", "Skip page refresh (experimental)",
             "Adreno balanced (recommended test)", "Two shader workers only",
             "Direct fence polling only", "Deferred submission + 1024 draws",
-            "Adreno index reuse (recommended)", "Index reuse + 256 draws", "Index reuse + 4096 draws"};
+            "Adreno index reuse (legacy)", "Index reuse + 256 draws", "Index reuse + 4096 draws",
+            "Adreno large batches (recommended)", "Deferred frame (no forced splits)",
+            "Large batches + 4 shader workers", "Large batches + legacy render passes"};
         mode.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, modes));
-        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",10))));
+        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",13))));
         column.addView(mode);
         CheckBox showFps=new CheckBox(this);
         showFps.setText("Show internal FPS overlay");

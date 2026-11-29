@@ -69,6 +69,9 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
                 double(recvx_stats.recorded_draws) / swaps, double(recvx_stats.copy_packets) / swaps,
                 double(recvx_stats.placeholder_draws) / swaps, recvx_stats.replay_ms / swaps,
                 recvx_stats.end_submit_ms / swaps);
+    REXGPU_INFO("RECVX PERF: pipeline_end_wall_ms/frame={:.2f} upload_flush_wall_ms/frame={:.2f} command_finalize_wall_ms/frame={:.2f} page_refresh_wall_ms/frame={:.2f}",
+                recvx_stats.pipeline_end_ms / swaps, recvx_stats.flush_ms / swaps,
+                recvx_stats.finalize_ms / swaps, recvx_stats.page_refresh_ms / swaps);
     recvx_stats = {};
     swaps = 0;
     sample_start = now;
@@ -145,6 +148,10 @@ struct RecvXStats {
   uint64_t placeholder_draws = 0;
   double replay_ms = 0;
   double end_submit_ms = 0;
+  double pipeline_end_ms = 0;
+  double flush_ms = 0;
+  double finalize_ms = 0;
+  double page_refresh_ms = 0;
 };
 thread_local RecvXStats recvx_stats;
 struct RecvXTimer {
@@ -395,3 +402,54 @@ once(p, """  static thread_local auto index_sample = IndexClock::now();
   }
 #endif""")
 print("RECVX 0.1.4 deferred index binding reuse and replay timing applied")
+
+# 0.1.5: isolate the expensive EndSubmission stages without changing
+# shader completion, memory visibility, or Vulkan resource lifetimes.
+p="src/graphics/vulkan/command_processor.cpp"
+once(p, """    pipeline_cache_->EndSubmission();
+
+    render_target_cache_->EndSubmission();
+
+    primitive_processor_->EndSubmission();
+
+    shared_memory_->EndSubmission();
+
+    uniform_buffer_pool_->FlushWrites();""",
+    """    {
+#if REX_PLATFORM_ANDROID
+      RecvXTimer recvx_pipeline_end_timer{recvx_stats.pipeline_end_ms};
+#endif
+      pipeline_cache_->EndSubmission();
+    }
+    {
+#if REX_PLATFORM_ANDROID
+      RecvXTimer recvx_flush_timer{recvx_stats.flush_ms};
+#endif
+      render_target_cache_->EndSubmission();
+      primitive_processor_->EndSubmission();
+      shared_memory_->EndSubmission();
+      uniform_buffer_pool_->FlushWrites();
+    }""")
+once(p, """    if (dfn.vkEndCommandBuffer(command_buffer.buffer) != VK_SUCCESS) {
+      REXGPU_ERROR("Failed to end a Vulkan command buffer");
+      return false;
+    }""",
+    """    {
+#if REX_PLATFORM_ANDROID
+      RecvXTimer recvx_finalize_timer{recvx_stats.finalize_ms};
+#endif
+      if (dfn.vkEndCommandBuffer(command_buffer.buffer) != VK_SUCCESS) {
+        REXGPU_ERROR("Failed to end a Vulkan command buffer");
+        return false;
+      }
+    }""")
+once(p, """    if (REXCVAR_GET(clear_memory_page_state) && shared_memory_) {
+      shared_memory_->SetSystemPageBlocksValidWithGpuDataWritten();
+    }""",
+    """    if (REXCVAR_GET(clear_memory_page_state) && shared_memory_) {
+#if REX_PLATFORM_ANDROID
+      RecvXTimer recvx_refresh_timer{recvx_stats.page_refresh_ms};
+#endif
+      shared_memory_->SetSystemPageBlocksValidWithGpuDataWritten();
+    }""")
+print("RECVX 0.1.5 submission phase profiling applied")
