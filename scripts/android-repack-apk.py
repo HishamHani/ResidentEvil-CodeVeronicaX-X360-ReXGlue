@@ -8,7 +8,8 @@ import zipfile
 
 shell, stage, output = map(Path, sys.argv[1:])
 expected = {"librecvx.so", "librexruntime.so", "librexgpu-xenos.so",
-            "libSDL3.so", "libc++_shared.so"}
+            "libSDL3.so", "libc++_shared.so", "libadrenotools.so", "libmain_hook.so",
+            "libhook_impl.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so"}
 assert {p.name for p in stage.glob("*.so")} == expected
 with zipfile.ZipFile(shell) as src, zipfile.ZipFile(output, "w", allowZip64=False) as dst:
     names = set(src.namelist())
