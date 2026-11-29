@@ -14,7 +14,10 @@ import java.security.MessageDigest;
 import java.util.Locale;
 
 public final class LauncherActivity extends Activity {
-    private static final int PICK = 10;
+    private static final int PICK = 10, PICK_DRIVER = 11;
+    private TextView driverStatus;
+    private CheckBox customDriver;
+    private Button installDriver;
     private static final String EXPECTED = "c552c6995462a5cefdd52c07bebd28fff4481164b19a445c636d7b54736f3c70";
     private TextView status;
     private Button play, choose;
@@ -40,6 +43,22 @@ public final class LauncherActivity extends Activity {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK);
         });
         column.addView(choose);
+        TextView driverTitle=new TextView(this);driverTitle.setText("GPU driver (Vulkan)");driverTitle.setTextColor(0xffdfbc72);column.addView(driverTitle);
+        driverStatus=new TextView(this);driverStatus.setTextColor(0xffdddddd);column.addView(driverStatus);
+        customDriver=new CheckBox(this);customDriver.setText("Use installed custom driver instead of system Qualcomm");
+        customDriver.setChecked(getSharedPreferences("driver",0).getBoolean("enabled",false));
+        customDriver.setOnCheckedChangeListener((b,checked)->getSharedPreferences("driver",0).edit().putBoolean("enabled",checked).apply());
+        column.addView(customDriver);
+        installDriver=new Button(this);installDriver.setText("Install Turnip driver ZIP");
+        installDriver.setOnClickListener(v->{
+            if(busy)return;
+            new android.app.AlertDialog.Builder(this).setTitle("Install native GPU driver?")
+              .setMessage("Only import a driver ZIP from a trusted source. It contains executable native code. Installation is private to RECVX; it does not change Android's system driver.")
+              .setNegativeButton("Cancel",null).setPositiveButton("Choose ZIP",(a,b)->{
+                Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+                startActivityForResult(pick,PICK_DRIVER);
+              }).show();
+        });column.addView(installDriver);
         play = new Button(this); play.setText("Start experimental game");
         TextView modeLabel=new TextView(this); modeLabel.setText("Performance test mode"); column.addView(modeLabel);
         Spinner mode=new Spinner(this);
@@ -93,7 +112,9 @@ public final class LauncherActivity extends Activity {
                 .putExtra("sparse_memory",sparse.isChecked()).putExtra("short_poll",quickPoll.isChecked())
                 .putExtra("fast_memexport",memexport.isChecked()).putExtra("depth_float24",depth.isChecked())
                 .putExtra("workers",workers.getSelectedItemPosition()).putExtra("texture_budget",budget.getSelectedItemPosition())
-                .putExtra("anisotropy",aniso.getSelectedItemPosition()));
+                .putExtra("anisotropy",aniso.getSelectedItemPosition())
+                .putExtra("driver_dir",customDriver.isChecked()?getSharedPreferences("driver",0).getString("dir",""):"")
+                .putExtra("driver_name",customDriver.isChecked()?getSharedPreferences("driver",0).getString("library",""):""));
         });
         column.addView(play);
         Button share=new Button(this); share.setText("Share performance log");
@@ -154,10 +175,35 @@ public final class LauncherActivity extends Activity {
         boolean ready = new File(game(),"Default.xex").isFile() && new File(game(),"BHCV").isDirectory()
             && new File(game(),".recvx-verified").isFile();
         play.setEnabled(!busy && ready); choose.setEnabled(!busy);
+        String dir=getSharedPreferences("driver",0).getString("dir","");
+        String library=getSharedPreferences("driver",0).getString("library","");
+        boolean installed=!dir.isEmpty()&&!library.isEmpty()&&new File(dir,library).isFile();
+        customDriver.setEnabled(!busy&&installed);
+        if(!installed)customDriver.setChecked(false);
+        installDriver.setEnabled(!busy);
+        driverStatus.setText(installed?"Installed: "+getSharedPreferences("driver",0).getString("name",library)+" (restart to change)":"System Qualcomm / Android Vulkan driver");
         if(!busy) status.setText(ready ? "Game folder imported. Ready for boot test." : "Import your own extracted Xbox 360 game folder.");
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_DRIVER){
+            if(result!=RESULT_OK||data==null||data.getData()==null||busy)return;
+            Uri zip=data.getData();busy=true;refresh();driverStatus.setText("Importing driver ZIP...");
+            new Thread(()->{
+                String message;
+                try(InputStream in=getContentResolver().openInputStream(zip)){
+                    DriverZip.Installed installed=DriverZip.install(getFilesDir(),in);
+                    boolean saved=getSharedPreferences("driver",0).edit().putString("dir",installed.dir.getAbsolutePath())
+                       .putString("library",installed.library).putString("name",installed.name).putBoolean("enabled",false).commit();
+                    if(!saved)throw new IOException("Could not save driver selection");
+                    message="Imported. Enable custom driver to test it.";
+                }catch(Exception e){message="Driver import failed: "+e.getMessage();}
+                final String text=message;
+                runOnUiThread(()->{busy=false;customDriver.setChecked(getSharedPreferences("driver",0).getBoolean("enabled",false));refresh();
+                    Toast.makeText(this,text,Toast.LENGTH_LONG).show();});
+            },"driver-import").start();
+            return;
+        }
         if(request!=PICK || result!=RESULT_OK || data==null || data.getData()==null || busy)return;
         Uri tree=data.getData(); busy=true; refresh(); status.setText("Copying game files…");
         new Thread(()->{
