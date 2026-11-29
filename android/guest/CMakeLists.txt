@@ -24,7 +24,7 @@ target_include_directories(recvx_guest PRIVATE
   "${SDK}/thirdparty/xxHash" "${SDK}/thirdparty/tomlplusplus/include")
 target_compile_options(recvx_guest PRIVATE -O2 -g0 -fno-strict-aliasing -ffp-contract=off)
 # Cortex-A720/X4 supports ARMv8.2-A + FP16 + dotprod. Keep portable
-# arm64 as the default; opt in for POCO F6-specific benchmark builds.
+# arm64 as the CMake default; the Android build script opts in for POCO F6.
 option(RECVX_GUEST_ARMV82 "Use ARMv8.2-A FP16/dotprod for generated guest code" OFF)
 if(RECVX_GUEST_ARMV82)
   target_compile_options(recvx_guest PRIVATE -march=armv8.2-a+fp16+dotprod)
