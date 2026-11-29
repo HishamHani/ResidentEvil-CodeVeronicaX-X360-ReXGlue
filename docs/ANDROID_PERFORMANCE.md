@@ -79,3 +79,14 @@ Private APK package com.recvx.android.perf8. No raw XEX shipped; existing privat
 3. Compare geometry expansion and fast-core preference separately, stop on incorrect visuals, speed/audio or crash. Keep coherence and original resolution.
 4. Log guest swap rate, GAME and PRESENT counters (not physical scanout), replay, submission, descriptor rebind avoidance, shader placeholder draws, CPU waits, and temperature. True GPU timestamp timings and multi-thread ADPF remain follow-up work.
 5. Do not interpret transient 30 FPS or cold pipeline results as stable performance. Target sustained 30 FPS without audio/game speed regressions.
+
+
+## 0.1.9: App-private custom Vulkan driver experiment
+
+0.1.8 device report: ADPF active, CPU worker affinity succeeded (2803200 kHz). Warm light intervals 29.7–30 guest swaps/s; heavy 9.8–20.3 swaps/s. Example heavy 13 swaps/s: 9024 recorded draws, ~8978 descriptor update calls/frame, 2722 texture cache hits / 2821 checks, 2697 rebinds avoided, 16.54 ms pipeline end, 8.26 ms replay, 0.65 ms queue submit. These overlapping CPU wall measurements are not GPU execution time. Turnip is an A/B experiment, not a proven fix.
+
+Uses pinned BSD-2-Clause libadrenotools (8fae8ce254dfc1344527e05301e43f37dea2df80), its pinned submodules and independent ReXGlue integration. Reference: https://github.com/bylaws/libadrenotools/blob/8fae8ce254dfc1344527e05301e43f37dea2df80/include/adrenotools/driver.h. Architecture reference: XenDroid+ 37d0c53f Vulkan instance loader. No XenDroid code copied.
+
+Launcher imports a user-supplied ZIP containing root meta.json and ARM64 ELF shared objects into a unique app-private directory. Explicit consent, bounded extraction, safe names, minApi validation, no automatic activation. Native code from untrusted ZIPs can compromise the app; structural checks do not authenticate it. Use only trusted driver packages. Custom driver is opt-in; no root, no system replacement, no forced clocks, no bundled Turnip binary. Installed directories retained so an old game process cannot lose its driver. Fresh app/game process required when switching. Driver-specific shader cache directory. Native loader tries libadrenotools before system Vulkan; symbol lookup failure falls back to system. A valid loader can still use the system driver or fail later; check actual device/driver name in log. If boot fails, uncheck custom driver and relaunch (force stop if necessary). API >=29 required for custom import.
+
+APK id com.recvx.android.perf9 coexists with 0.1.8; import game files again. CI checks and packages the five game/runtime libraries plus libadrenotools and four hooks. No runtime validation or speed gain asserted before CI and device testing. Compare identical warmed scene with system driver and a Turnip release explicitly supporting Adreno 735; hold mode, affinity, shader workers, resolution and temperature constant.
