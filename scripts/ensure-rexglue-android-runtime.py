@@ -21,7 +21,7 @@ once("CMakeLists.txt", "add_subdirectory(src/codegen)\nadd_subdirectory(src/rexg
     "if(NOT ANDROID)\n    add_subdirectory(src/codegen)\n    add_subdirectory(src/rexglue)\nendif()")
 once("src/core/CMakeLists.txt", "if(APPLE)\n    # Apple's libc++",
     "if(APPLE OR ANDROID)\n    # Apple's libc++")
-once("src/core/CMakeLists.txt", "        fiber_posix.cpp\n", "")
+once("src/core/CMakeLists.txt", "        filesystem_posix.cpp\n        fiber_posix.cpp\n        mapped_memory_posix.cpp", "        filesystem_posix.cpp\n        mapped_memory_posix.cpp")
 once("src/core/CMakeLists.txt", "# Xenos data-format layer", 
     "if(ANDROID)\n    target_sources(rexcore PRIVATE fiber_android.cpp)\nelseif(UNIX)\n    target_sources(rexcore PRIVATE fiber_posix.cpp)\nendif()\n\n# Xenos data-format layer")
 once("src/core/CMakeLists.txt", "if(APPLE)\n    target_link_libraries(rexcore PRIVATE pthread)",
