@@ -796,10 +796,13 @@ once(p, "#include <chrono>", """#include <chrono>
 #include <unistd.h>
 #endif""")
 once(p, "struct RecvXStats {", """struct RecvXAdpfSession {
-  using Manager = decltype(&APerformanceHint_getManager);
-  using Create = decltype(&APerformanceHint_createSession);
-  using Report = decltype(&APerformanceHint_reportActualWorkDuration);
-  using Close = decltype(&APerformanceHint_closeSession);
+  // Explicit signatures avoid Clang's API-33 availability diagnostic even
+  // in unevaluated decltype expressions when minSdk is 26. Symbols are
+  // resolved exclusively through dlsym, so older Android remains supported.
+  using Manager = APerformanceHintManager* (*)();
+  using Create = APerformanceHintSession* (*)(APerformanceHintManager*, const int32_t*, size_t, int64_t);
+  using Report = int (*)(APerformanceHintSession*, int64_t);
+  using Close = void (*)(APerformanceHintSession*);
   void* library = nullptr;
   APerformanceHintSession* session = nullptr;
   Report report = nullptr;
