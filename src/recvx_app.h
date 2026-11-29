@@ -35,6 +35,10 @@ class RecvXApp : public rex::ReXApp {
 
   void OnPostLaunchModule(rex::system::XThread* thread) override {
     (void)thread;
+#if REX_PLATFORM_ANDROID
+    // Desktop bring-up's readback loop can stall the mobile GPU.
+    if (!std::getenv("RECVX_CAPTURE_FIRST_FRAME")) return;
+#endif
     capture_stop_.store(false, std::memory_order_release);
     capture_thread_ = std::thread([this]() { CaptureFirstVisibleGuestFrame(); });
   }

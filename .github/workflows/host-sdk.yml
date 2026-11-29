@@ -1,4 +1,4 @@
-name: RECVX Android experimental APK
+name: RECVX Android performance test APK
 on:
   push:
     branches: [android-bringup]
@@ -88,10 +88,10 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-debug
+          name: RECVX-Android-performance-test
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
           compression-level: 0
       - name: Clean local object files
         if: always()

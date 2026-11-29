@@ -13,6 +13,7 @@ with_game=OFF
 if [[ "${1:-}" == "--with-game" ]]; then
   with_game=ON
   python3 scripts/ensure-rexglue-android-app.py "$sdk"
+  python3 scripts/ensure-rexglue-android-performance.py "$sdk"
 fi
 tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 mkdir -p "$out"

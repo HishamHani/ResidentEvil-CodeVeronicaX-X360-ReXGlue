@@ -3,7 +3,7 @@
     <uses-feature android:name="android.hardware.vulkan.level" android:required="true" android:version="1"/>
     <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-    <application android:label="RECVX" android:theme="@android:style/Theme.Material.NoActionBar"
+    <application android:label="RECVX Performance" android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:hardwareAccelerated="true"
         android:enableOnBackInvokedCallback="false">
         <activity android:name=".LauncherActivity" android:exported="true">

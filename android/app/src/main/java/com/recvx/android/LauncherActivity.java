@@ -41,8 +41,35 @@ public final class LauncherActivity extends Activity {
         });
         column.addView(choose);
         play = new Button(this); play.setText("Start experimental game");
-        play.setOnClickListener(v -> startActivity(new Intent(this,GameActivity.class)));
+        TextView modeLabel=new TextView(this); modeLabel.setText("Performance test mode"); column.addView(modeLabel);
+        Spinner mode=new Spinner(this);
+        String[] modes={"Standard (optimized CPU)", "Short GPU polling", "Short polling + batched submission"};
+        mode.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, modes));
+        mode.setSelection(Math.min(2, Math.max(0, getSharedPreferences("perf",0).getInt("mode",0))));
+        column.addView(mode);
+        play.setOnClickListener(v -> {
+            int selected=mode.getSelectedItemPosition();
+            getSharedPreferences("perf",0).edit().putInt("mode",selected).apply();
+            startActivity(new Intent(this,GameActivity.class).putExtra("perf_mode",selected));
+        });
         column.addView(play);
+        Button share=new Button(this); share.setText("Share performance log");
+        share.setOnClickListener(v -> {
+            File log=new File(getFilesDir(),"logs/recvx.log");
+            if(!log.isFile()){Toast.makeText(this,"No game log yet",Toast.LENGTH_SHORT).show();return;}
+            try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(log,"r")){
+                long start=Math.max(0,f.length()-96*1024);
+                f.seek(start); byte[] bytes=new byte[(int)(f.length()-start)];f.readFully(bytes);
+                String data=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
+                StringBuilder perf=new StringBuilder();
+                for(String line:data.split("\\r?\\n"))if(line.contains("RECVX PERF:"))perf.append(line).append('\\n');
+                String report=perf.length()>0?perf.toString():data;
+                Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT,"RECVX performance").putExtra(Intent.EXTRA_TEXT,report);
+                startActivity(Intent.createChooser(send,"Share RECVX log"));
+            }catch(Exception e){Toast.makeText(this,"Cannot read log: "+e.getMessage(),Toast.LENGTH_LONG).show();}
+        });
+        column.addView(share);
         TextView opacity = new TextView(this); opacity.setText("Touch overlay opacity"); column.addView(opacity);
         SeekBar slider = new SeekBar(this); slider.setMax(80);
         slider.setProgress(getSharedPreferences("controls",0).getInt("opacity",45));

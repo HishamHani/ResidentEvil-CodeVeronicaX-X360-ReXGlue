@@ -22,5 +22,5 @@ target_include_directories(recvx_guest PRIVATE
   "${SDK}/thirdparty" "${SDK}/thirdparty/simde" "${SDK}/thirdparty/simde/simde"
   "${SDK}/thirdparty/fmt/include" "${SDK}/thirdparty/spdlog/include"
   "${SDK}/thirdparty/xxHash" "${SDK}/thirdparty/tomlplusplus/include")
-target_compile_options(recvx_guest PRIVATE -O1 -g0 -fno-strict-aliasing -ffp-contract=off)
+target_compile_options(recvx_guest PRIVATE -O2 -g0 -fno-strict-aliasing -ffp-contract=off)
 target_compile_definitions(recvx_guest PRIVATE REX_PLATFORM_ANDROID=1)

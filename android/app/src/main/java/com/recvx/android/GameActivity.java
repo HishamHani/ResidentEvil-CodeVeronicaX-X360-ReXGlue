@@ -13,6 +13,11 @@ public final class GameActivity extends SDLActivity {
     @Override protected String[] getLibraries(){
         return new String[]{"c++_shared","SDL3","rexruntime","recvx"};
     }
+    @Override protected String[] getArguments(){
+        int mode=getIntent().getIntExtra("perf_mode",0);
+        return new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode>0?"true":"false"),
+            "--vulkan_submit_on_primary_buffer_end="+(mode==2?"false":"true")};
+    }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
