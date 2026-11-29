@@ -46,3 +46,36 @@ XenDroid+ reference at 37d0c53f: vulkan_command_processor.cc, WriteRegister and 
 ## 0.1.7: immutable texture descriptor reuse
 
 0.1.6 log: warmed prison scene ~20–21 guest swaps/s with ~7103 recorded draws/frame, ~6.3–6.7 ms CPU replay and 0 ms pipeline end after warming. 14,386 of 18,349 constant write operations are identical in one sample; this is not proof of that many saved GPU uploads. Cold transition pipeline end reaches 35.19 ms. New independent implementation inspired by XenDroid descriptor reuse: compare exact resolved image views, image layouts, sampler handles, descriptor layout and counts against up to eight recent immutable sets per stage within a submission. Keep existing allocation/retirement ownership, texture requests, sampler use and descriptor binding invalidation. No reuse across submissions; no hash collisions, no guest command changes. Rebind as needed using existing conservative binding logic. Metadata comparison overhead or low hit rates may negate gains. Counters: cache lookups/hits, guest binding vkUpdateDescriptorSets call count, optional UpdateBindings CPU timing (enable detailed draw timing only on separate diagnostic runs). Compare mode 19 with mode 17, and mode 20 with mode 18, in the same warmed room. New package com.recvx.android.perf7; separate installation. No async replay worker or zero-copy import yet. Compile/device testing pending.
+
+
+## 0.1.8: Mobile Native Optimization (POCO F6)
+### Source audit and compatibility map
+Audited XenDroid+ 37d0c53f: [app SettingsSchema.kt](https://github.com/phforner0/Xendroid-Plus/blob/37d0c53f1cc7ceb179086403027a1e7b0635248c/app/src/main/java/xendroid/compose/settings/SettingsSchema.kt), [SettingCatalog.kt](https://github.com/phforner0/Xendroid-Plus/blob/37d0c53f1cc7ceb179086403027a1e7b0635248c/app/src/main/java/xendroid/compose/settings/SettingCatalog.kt), [GPU worker](https://github.com/phforner0/Xendroid-Plus/blob/37d0c53f1cc7ceb179086403027a1e7b0635248c/emulator-core/src/main/cpp/xenia/src/xenia/gpu/vulkan/vulkan_submit_worker.h), GAME_COMPAT.md. Original XenDroid UI: https://github.com/rfandango/XenDroid/blob/779680ade075d2d2a4c589c6a8d57a8e26c116c0/app/src/main/java/xendroid/compose/ui/settings/SettingsScreen.kt. PES reference: [performance](https://github.com/dzakyraf/pes2017-recomp/blob/main/docs/performance.md), [recompiler research](https://github.com/dzakyraf/pes2017-recomp/blob/main/docs/RECOMP_RESEARCH.md), [adaptive yield](https://github.com/dzakyraf/pes2017-recomp/blob/main/runtime/kernel/yield_backoff.h). No third-party source copied. Check against pinned ReXGlue revision 398e2ba7802d0c4ca1f68d7ad4fa2cd73e8123eb, not current SDK HEAD.
+
+| Reference option | 0.1.8 status |
+|---|---|
+| Mid-frame submission (1300 default, range 0–4096) | Four combined presets 1300/0/1024/4096; existing legacy presets retained. |
+| Texture descriptors, identical shader constants | Retain 0.1.7 cache + exact same-set bind avoidance; prior binding must still be valid; log rebinds avoided. |
+| Async shader compile, shader storage, workers | Existing SDK switches exposed; cold placeholder frames can occur, disable async to compare. |
+| Sparse shared memory, cache limits | Existing SDK capability-gated sparse memory and three soft/hard budget pairs. |
+| Present mode, native dynamic rendering | FIFO-only option, old legacy renderpass mode retained. |
+| Avoid geometry shaders | Existing SDK expansion/conversion switches exposed, not identical to upstream all-stage optimization. Off by default. |
+| Fast memexport, depth conversion, anisotropy | Existing SDK switches exposed; memexport remains coherent, conversion optional, lower quality filtering opt-in. |
+| ADPF (PES, XenDroid+) | New independent graphics command thread session using Android NDK API dynamically (API 33+); reports CPU busy duration between guest swaps with 33.3 ms target. Not GPU duration or a full multi-thread session. No-op if unavailable. |
+| Big-core affinity | Optional GPU command worker preference using current allowed CPU mask and readable cpufreq topology. Leaves a unique prime core free if suitable cluster found; does not pin game thread; can fail/no-op. |
+| Adaptive GPU idle | After 64 spins wait on existing event for 1 ms rather than after 500 spins for 5 ms. Does not skip waits or change guest clock. |
+| ARMv8.2-A FP16/dotprod (PES) | Guest target only, default ON in Android build script for POCO F6; RECVX_GUEST_ARMV82=OFF restores baseline. Older devices may not support these instructions. Retain O2, no strict aliasing, no FP contraction. |
+| Async queue worker, zero-copy external host memory, lazy EDRAM, tight render area, deferred resolve clears, GPU memexport dispatch batching, pipeline library, advanced SPIR-V SSA | Not ported: need separate synchronization/lifetime, memory coherency and shader correctness validation. No fake UI toggles. |
+| JIT-specific A64 context, early translation, delay collapse | Not applicable to static recompilation without separate guest-code analysis. |
+| Custom Turnip driver / forced clocks | Not included: requires Android driver loader integration, driver packaging and device validation. No root or forced thermal changes. |
+| PES register locals, game-specific patches, game-thread affinity | Not blindly copied: require PPC function-boundary/codegen or scheduler analysis against exact RECVX. |
+| Frame generation, removing draws, disabling memexport or guest clock scaling | Not used to meet true game speed. Existing legacy experimental page-refresh mode remains selectable, not default. |
+
+Private APK package com.recvx.android.perf8. No raw XEX shipped; existing private CI builds user-provided exact XEX. Build pipeline checks Python syntax, ARM64 linking, APK signature and libraries. No full build or on-device FPS improvement asserted until Actions and device testing finish.
+
+### Validation protocol
+1. Keep 0.1.7 installed; import own game into 0.1.8 and warm shaders.
+2. Compare modes 21 (1300), 22 (0), 23 (1024), 24 (4096), same scenes and settings for at least 60 s each; first compare with ADPF and adaptive idle off, then on independently.
+3. Compare geometry expansion and fast-core preference separately, stop on incorrect visuals, speed/audio or crash. Keep coherence and original resolution.
+4. Log guest swap rate, GAME and PRESENT counters (not physical scanout), replay, submission, descriptor rebind avoidance, shader placeholder draws, CPU waits, and temperature. True GPU timestamp timings and multi-thread ADPF remain follow-up work.
+5. Do not interpret transient 30 FPS or cold pipeline results as stable performance. Target sustained 30 FPS without audio/game speed regressions.
