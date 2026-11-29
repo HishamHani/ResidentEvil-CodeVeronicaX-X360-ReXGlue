@@ -14,6 +14,7 @@ if [[ "${1:-}" == "--with-game" ]]; then
   with_game=ON
   python3 scripts/ensure-rexglue-android-app.py "$sdk"
   python3 scripts/ensure-rexglue-android-performance.py "$sdk"
+  python3 scripts/ensure-rexglue-android-driver.py "$sdk"
 fi
 tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 mkdir -p "$out"
@@ -40,6 +41,7 @@ echo "Android runtime and GPU shared libraries linked. Guest library linkage and
 
 if [[ "$with_game" == ON ]]; then
   stage="$out/build/jniLibs/arm64-v8a"
+  bash scripts/android-build-adrenotools.sh "$stage"
   for lib in librecvx.so librexruntime.so librexgpu-xenos.so libSDL3.so; do
     test -s "$stage/$lib"
     "$tools/llvm-readelf" -h "$stage/$lib" | grep 'Machine:.*AArch64'
