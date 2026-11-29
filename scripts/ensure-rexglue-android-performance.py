@@ -75,6 +75,10 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
     REXGPU_INFO("RECVX PERF: constant_checks/frame={:.1f} unchanged_constant_writes/frame={:.1f} constant_reuse={}",
                 double(recvx_stats.constant_checks) / swaps,
                 double(recvx_stats.constant_unchanged) / swaps, REXCVAR_GET(recvx_reuse_constants));
+    REXGPU_INFO("RECVX PERF: texture_set_checks/frame={:.1f} texture_set_hits/frame={:.1f} descriptor_updates/frame={:.1f} bindings_wall_ms/frame={:.2f} texture_reuse={}",
+                double(recvx_stats.texture_set_checks) / swaps, double(recvx_stats.texture_set_hits) / swaps,
+                double(recvx_stats.descriptor_update_calls) / swaps, recvx_stats.binding_ms / swaps,
+                REXCVAR_GET(recvx_reuse_texture_sets));
     recvx_stats = {};
     swaps = 0;
     sample_start = now;
@@ -121,6 +125,9 @@ print("Android FPS counters: successful guest refreshes and host presents")
 p="src/graphics/vulkan/command_processor.cpp"
 once(p, "namespace rex::graphics::vulkan {\n\nnamespace {",
     """#if REX_PLATFORM_ANDROID
+REXCVAR_DEFINE_BOOL(recvx_reuse_texture_sets, false, "GPU/Vulkan",
+                    "Reuse identical texture descriptor sets within a submission")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(recvx_reuse_constants, false, "GPU/Vulkan",
                     "Preserve constant buffer validity when register data is unchanged")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -160,6 +167,10 @@ struct RecvXStats {
   double page_refresh_ms = 0;
   uint64_t constant_checks = 0;
   uint64_t constant_unchanged = 0;
+  uint64_t texture_set_checks = 0;
+  uint64_t texture_set_hits = 0;
+  uint64_t descriptor_update_calls = 0;
+  double binding_ms = 0;
 };
 thread_local RecvXStats recvx_stats;
 struct RecvXTimer {
@@ -559,3 +570,123 @@ once(p, """    memory::copy_and_swap(register_file_->values + start_index, base,
     }
     uint32_t first_fetch_dword""")
 print("RECVX 0.1.6 constant buffer reuse applied")
+
+# 0.1.7: exact descriptor reuse within one submission. Keep immutable sets,
+# compare actual resolved image views/layouts and sampler handles, not merely
+# fetch register values. Preserve texture requests, lifetime tracking,
+# sampler acquisition, pipeline compatibility checks and bind invalidation.
+p="include/rex/graphics/vulkan/command_processor.h"
+once(p, """  std::vector<VkDescriptorImageInfo> descriptor_write_image_info_;""",
+    """  std::vector<VkDescriptorImageInfo> descriptor_write_image_info_;
+#if REX_PLATFORM_ANDROID
+  struct RecvXTextureSet {
+    VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    uint32_t texture_count = 0;
+    std::vector<VkDescriptorImageInfo> infos;
+  };
+  // Bounded recent combinations per shader stage, never across submissions.
+  std::array<std::vector<RecvXTextureSet>, 2> recvx_texture_sets_;
+#endif""")
+p="src/graphics/vulkan/command_processor.cpp"
+once(p, """    // Reset cached state of the command buffer.
+    dynamic_viewport_update_needed_ = true;""",
+    """    // Reset cached state of the command buffer.
+#if REX_PLATFORM_ANDROID
+    for (auto& sets : recvx_texture_sets_) sets.clear();
+#endif
+    dynamic_viewport_update_needed_ = true;""")
+once(p, """bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
+                                            const VulkanShader* pixel_shader) {""",
+    """bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
+                                            const VulkanShader* pixel_shader) {
+#if REX_PLATFORM_ANDROID
+  RecvXTimer recvx_binding_timer{recvx_stats.binding_ms, REXCVAR_GET(recvx_profile_draws)};
+#endif""")
+once(p, """  // Write the new descriptor sets.
+
+  // Consecutive bindings updated via a single VkWriteDescriptorSet must have""",
+    """#if REX_PLATFORM_ANDROID
+  const bool reuse_texture_sets = REXCVAR_GET(recvx_reuse_texture_sets);
+  auto try_texture_set = [&](size_t stage, uint32_t set_index, VkDescriptorSetLayout layout,
+                             uint32_t textures, uint32_t samplers, size_t offset) -> bool {
+    ++recvx_stats.texture_set_checks;
+    for (const auto& cached : recvx_texture_sets_[stage]) {
+      if (cached.layout != layout || cached.texture_count != textures ||
+          cached.infos.size() != size_t(textures) + samplers) continue;
+      bool same = true;
+      for (size_t n = 0; n < cached.infos.size(); ++n) {
+        const auto& old_info = cached.infos[n];
+        const auto& new_info = descriptor_write_image_info_[offset + n];
+        if (n < textures ? (old_info.imageView != new_info.imageView ||
+                            old_info.imageLayout != new_info.imageLayout)
+                         : old_info.sampler != new_info.sampler) {
+          same = false;
+          break;
+        }
+      }
+      if (same) {
+        current_graphics_descriptor_sets_[set_index] = cached.set;
+        current_graphics_descriptor_set_values_up_to_date_ |= UINT32_C(1) << set_index;
+        ++recvx_stats.texture_set_hits;
+        return true;
+      }
+    }
+    return false;
+  };
+  auto remember_texture_set = [&](size_t stage, uint32_t set_index, VkDescriptorSetLayout layout,
+                                  uint32_t textures, uint32_t samplers, size_t offset) {
+    auto& sets = recvx_texture_sets_[stage];
+    // Cache metadata only. Descriptor sets remain owned by the existing
+    // frame-retirement queues even when the metadata is evicted.
+    if (sets.size() >= 8) sets.erase(sets.begin());
+    auto& cached = sets.emplace_back();
+    cached.layout = layout;
+    cached.set = current_graphics_descriptor_sets_[set_index];
+    cached.texture_count = textures;
+    cached.infos.assign(descriptor_write_image_info_.begin() + offset,
+                        descriptor_write_image_info_.begin() + offset + textures + samplers);
+  };
+  if (reuse_texture_sets && write_vertex_textures &&
+      try_texture_set(0, SpirvShaderTranslator::kDescriptorSetTexturesVertex,
+                      current_guest_graphics_pipeline_layout_->descriptor_set_layout_textures_vertex_ref(),
+                      texture_count_vertex, sampler_count_vertex, vertex_texture_image_info_offset)) {
+    write_vertex_textures = false;
+  }
+  if (reuse_texture_sets && write_pixel_textures &&
+      try_texture_set(1, SpirvShaderTranslator::kDescriptorSetTexturesPixel,
+                      current_guest_graphics_pipeline_layout_->descriptor_set_layout_textures_pixel_ref(),
+                      texture_count_pixel, sampler_count_pixel, pixel_texture_image_info_offset)) {
+    write_pixel_textures = false;
+  }
+#endif
+
+  // Write the new descriptor sets.
+
+  // Consecutive bindings updated via a single VkWriteDescriptorSet must have""")
+once(p, """  if (write_descriptor_set_count) {
+    dfn.vkUpdateDescriptorSets(device, write_descriptor_set_count, write_descriptor_sets.data(), 0,
+                               nullptr);
+  }
+  // Only make valid if all descriptor sets have been allocated and written""",
+    """  if (write_descriptor_set_count) {
+#if REX_PLATFORM_ANDROID
+    ++recvx_stats.descriptor_update_calls;
+#endif
+    dfn.vkUpdateDescriptorSets(device, write_descriptor_set_count, write_descriptor_sets.data(), 0,
+                               nullptr);
+  }
+#if REX_PLATFORM_ANDROID
+  if (reuse_texture_sets && write_vertex_textures) {
+    remember_texture_set(0, SpirvShaderTranslator::kDescriptorSetTexturesVertex,
+                         current_guest_graphics_pipeline_layout_->descriptor_set_layout_textures_vertex_ref(),
+                         texture_count_vertex, sampler_count_vertex, vertex_texture_image_info_offset);
+  }
+  if (reuse_texture_sets && write_pixel_textures) {
+    remember_texture_set(1, SpirvShaderTranslator::kDescriptorSetTexturesPixel,
+                         current_guest_graphics_pipeline_layout_->descriptor_set_layout_textures_pixel_ref(),
+                         texture_count_pixel, sampler_count_pixel, pixel_texture_image_info_offset);
+  }
+#endif
+  // Only make valid if all descriptor sets have been allocated and written""")
+print("RECVX 0.1.7 exact texture descriptor reuse applied")
