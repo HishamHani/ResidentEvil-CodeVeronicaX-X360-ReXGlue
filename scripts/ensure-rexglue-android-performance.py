@@ -65,6 +65,10 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
                 double(recvx_stats.queue_submits) / swaps, recvx_stats.queue_submit_ms / swaps,
                 double(recvx_stats.fence_polls) / swaps, double(recvx_stats.blocking_waits) / swaps,
                 recvx_stats.blocking_wait_ms / swaps, REXCVAR_GET(recvx_profile_draws));
+    REXGPU_INFO("RECVX PERF: recorded_draws/frame={:.1f} copy_packets/frame={:.1f} placeholder_draws/frame={:.1f} replay_wall_ms/frame={:.2f} end_submit_wall_ms/frame={:.2f}",
+                double(recvx_stats.recorded_draws) / swaps, double(recvx_stats.copy_packets) / swaps,
+                double(recvx_stats.placeholder_draws) / swaps, recvx_stats.replay_ms / swaps,
+                recvx_stats.end_submit_ms / swaps);
     recvx_stats = {};
     swaps = 0;
     sample_start = now;
@@ -136,6 +140,11 @@ struct RecvXStats {
   uint64_t blocking_waits = 0;
   double queue_submit_ms = 0;
   double blocking_wait_ms = 0;
+  uint64_t recorded_draws = 0;
+  uint64_t copy_packets = 0;
+  uint64_t placeholder_draws = 0;
+  double replay_ms = 0;
+  double end_submit_ms = 0;
 };
 thread_local RecvXStats recvx_stats;
 struct RecvXTimer {
@@ -174,6 +183,7 @@ bool VulkanCommandProcessor::IssueDraw_MemexportReadbackFullPath""",
     draws_in_submission = 0;
   }
   ++draws_in_submission;
+  ++recvx_stats.recorded_draws;
   const int32_t threshold = REXCVAR_GET(recvx_midframe_draws);
   if (threshold > 0 && draws_in_submission >= uint32_t(threshold) &&
       submission_open_ && !scratch_buffer_used_ && CanEndSubmissionImmediately()) {
@@ -290,3 +300,98 @@ once(p, """      ui::vulkan::VulkanDevice::Queue::Acquisition queue_acquisition 
           vulkan_device->AcquireQueue(vulkan_device->queue_family_graphics_compute(), 0);
       submit_result = dfn.vkQueueSubmit(queue_acquisition.queue(), 1, &submit_info, fence);""")
 print("RECVX mobile 0.1.3 fence polling and queue timing applied")
+
+# 0.1.4: distinguish actual recorded draws from copy packets and skipped
+# placeholders; measure deferred command replay (CPU driver time, not GPU).
+p="src/graphics/vulkan/command_processor.cpp"
+once(p, """  if (edram_mode == xenos::EdramMode::kCopy) {
+    // Special copy handling.
+    return IssueCopy();
+  }""",
+    """  if (edram_mode == xenos::EdramMode::kCopy) {
+#if REX_PLATFORM_ANDROID
+    ++recvx_stats.copy_packets;
+#endif
+    // Special copy handling.
+    return IssueCopy();
+  }""")
+once(p, """  if (REXCVAR_GET(async_shader_compilation) && pipeline_is_placeholder) {
+    frame_used_async_placeholder_pipeline_ = true;
+    return true;
+  }""",
+    """  if (REXCVAR_GET(async_shader_compilation) && pipeline_is_placeholder) {
+#if REX_PLATFORM_ANDROID
+    ++recvx_stats.placeholder_draws;
+#endif
+    frame_used_async_placeholder_pipeline_ = true;
+    return true;
+  }""")
+once(p, """bool VulkanCommandProcessor::EndSubmission(bool is_swap) {""",
+    """bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
+#if REX_PLATFORM_ANDROID
+  RecvXTimer recvx_end_submit_timer{recvx_stats.end_submit_ms};
+#endif""")
+once(p, """    deferred_command_buffer_.Execute(command_buffer.buffer);""",
+    """    {
+#if REX_PLATFORM_ANDROID
+      RecvXTimer recvx_replay_timer{recvx_stats.replay_ms};
+#endif
+      deferred_command_buffer_.Execute(command_buffer.buffer);
+    }""")
+# No secondary command buffers or other index binding opcodes exist in the
+# pinned deferred stream. A fresh local cache on each Execute preserves
+# command-buffer state boundaries. Never skip draws or memory barriers.
+p="src/graphics/vulkan/deferred_command_buffer.cpp"
+once(p, "#include <cstring>", "#include <cstring>\n#include <chrono>\n#include <rex/cvar.h>\n#include <rex/logging.h>")
+once(p, "namespace rex::graphics::vulkan {",
+    """#if REX_PLATFORM_ANDROID
+REXCVAR_DEFINE_BOOL(recvx_dedup_index_bind, false, "GPU/Vulkan",
+                    "Avoid identical index buffer binds within one deferred replay")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#endif
+namespace rex::graphics::vulkan {""")
+once(p, """  size_t stream_remaining = command_stream_.size();
+  while (stream_remaining) {""",
+    """  size_t stream_remaining = command_stream_.size();
+#if REX_PLATFORM_ANDROID
+  const bool dedup_index = REXCVAR_GET(recvx_dedup_index_bind);
+  bool index_valid = false;
+  VkBuffer last_index_buffer = VK_NULL_HANDLE;
+  VkDeviceSize last_index_offset = 0;
+  VkIndexType last_index_type = VK_INDEX_TYPE_UINT16;
+  static thread_local uint64_t index_binds = 0, index_skips = 0;
+  using IndexClock = std::chrono::steady_clock;
+  static thread_local auto index_sample = IndexClock::now();
+#endif
+  while (stream_remaining) {""")
+once(p, """        dfn.vkCmdBindIndexBuffer(command_buffer, args.buffer, args.offset, args.index_type);""",
+    """#if REX_PLATFORM_ANDROID
+        if (dedup_index) {
+          ++index_binds;
+          if (index_valid && args.buffer == last_index_buffer &&
+              args.offset == last_index_offset && args.index_type == last_index_type) {
+            ++index_skips;
+            break;
+          }
+          index_valid = true;
+          last_index_buffer = args.buffer;
+          last_index_offset = args.offset;
+          last_index_type = args.index_type;
+        }
+#endif
+        dfn.vkCmdBindIndexBuffer(command_buffer, args.buffer, args.offset, args.index_type);""")
+# Log at the start of the next replay; at most once per 5 seconds.
+# Insert after statics and before the stream loop, without touching stream advancement.
+once(p, """  static thread_local auto index_sample = IndexClock::now();
+#endif""",
+    """  static thread_local auto index_sample = IndexClock::now();
+  if (dedup_index) {
+    const auto now = IndexClock::now();
+    if (now - index_sample >= std::chrono::seconds(5)) {
+      REXGPU_INFO("RECVX PERF: index_bind_requests={} index_binds_skipped={}", index_binds, index_skips);
+      index_binds = index_skips = 0;
+      index_sample = now;
+    }
+  }
+#endif""")
+print("RECVX 0.1.4 deferred index binding reuse and replay timing applied")

@@ -50,17 +50,19 @@ public final class GameActivity extends SDLActivity {
         return new String[]{"c++_shared","SDL3","rexruntime","recvx"};
     }
     @Override protected String[] getArguments(){
-        int mode=getIntent().getIntExtra("perf_mode",6);
-        boolean balanced=mode==6;
+        int mode=getIntent().getIntExtra("perf_mode",10);
+        boolean reuse=mode>=10&&mode<=12;
+        boolean balanced=mode==6||reuse;
         boolean deferred=mode==2||balanced||mode==9;
         boolean directFence=balanced||mode==8;
-        int split=mode==3?128:mode==4?512:(balanced||mode==9?1024:0);
+        int split=mode==11?256:mode==12?4096:mode==3?128:mode==4?512:(balanced||mode==9?1024:0);
         int shaderWorkers=balanced||mode==7?2:-1;
         return new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode==1||mode==2),
             "--vulkan_submit_on_primary_buffer_end="+(!deferred),
             "--recvx_midframe_draws="+split,
             "--vulkan_pipeline_creation_threads="+shaderWorkers,
             "--recvx_direct_fence_status="+directFence,
+            "--recvx_dedup_index_bind="+reuse,
             "--recvx_profile_draws="+getIntent().getBooleanExtra("profile_draws",false),
             "--clear_memory_page_state="+(mode!=5)};
     }
