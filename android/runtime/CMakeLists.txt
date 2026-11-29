@@ -19,6 +19,7 @@ target_link_libraries(rexcore PRIVATE SDL3::SDL3)
 target_link_libraries(rexruntime PRIVATE android log dl)
 target_link_options(rexruntime PRIVATE -Wl,--no-undefined)
 target_link_options(rexgpu-xenos PRIVATE -Wl,--no-undefined)
+target_link_libraries(rexgpu-xenos PRIVATE dl)
 
 # Optional exact-title game library. No game data is bundled.
 option(RECVX_BUILD_GAME "Link the generated game into an Android SDL application" OFF)
