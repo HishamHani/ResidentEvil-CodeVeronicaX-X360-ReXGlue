@@ -99,3 +99,23 @@ Device log from 0.1.9: camera transition at 08:03:12 shows 7.9 guest swaps/s, 49
 Pinned SDK already preloads previously encountered Xenos shader and pipeline descriptions before guest thread resume (ReXApp::LaunchModule and VulkanPipelineCache::InitializeShaderStorage). Runtime asynchronous compilation already exists; EndSubmission helps and waits for workers, so async does not eliminate cold pipeline stalls. No promise to precompile shaders not yet observed. New changes: explicitly rewind storage reads; independent startup worker selector (default 4, runtime remains separately adjustable); optional real VkPipelineCache used by vkCreateGraphicsPipelines (previously VK_NULL_HANDLE), with cache header validation against driver pipelineCacheUUID and vendor/device IDs, 64 MiB disk size cap, zero flags for internal synchronization, empty-cache retry on failure. Persist binary after startup precompile and clean shutdown only, not in the middle of gameplay. Force-stop can lose unsaved binary data; existing shader descriptions are flushed separately. Driver-specific cache roots preserved. Log loaded/saved bytes, startup precompile duration and counts; export boot driver info as well as tail. No new drawing shortcuts or removed waits. Reference: https://docs.vulkan.org/samples/latest/samples/performance/pipeline_cache/README.html.
 
 Package perf10 is separate to preserve working perf9 build; users must reimport game and trusted Turnip ZIP, and first run starts with a cold cache. Compare repeated identical camera route after exiting normally and reopening same driver. Suggested startup 4 workers, runtime 2 or 4, async on, shader storage and native cache on. For cold vs warm A/B, record startup_precompile and native_pipeline_cache lines and compare fences and pipeline end. Native cache can be disabled if a driver regresses. No APK or device improvement asserted until CI and test.
+
+
+## 0.1.11: Optional Adreno max-clock request
+
+Exposes Force Max GPU Clocks in the launcher, default OFF, Android 10+.
+Uses the pinned libadrenotools adrenotools_set_turbo(bool) via JNI and dlsym,
+for either stock Vulkan or Turnip. This API returns void: a dispatched request
+does NOT prove actual frequency or kernel acceptance. No root, no sysfs writes,
+no overclock beyond vendor limits, no disabling thermal protection. No periodic
+reassertion. The option is active only for a live foreground game with window
+focus. Release on focus loss, pause, normal native shutdown or Android
+THERMAL_STATUS_MODERATE and above; thermal trip is latched until next launch.
+Disable if thermal status is unavailable. Abrupt process termination may bypass
+cleanup; the kernel's behavior is device-specific. If abnormal persistent power
+behavior is suspected, turn off the option and restart the device.
+Exports request/release and thermal status in gpu-clocks.log alongside the
+game performance log. Compare the same warmed route with the same driver and
+settings, turbo OFF vs ON, cooler in the same state, and check sustained FPS
+rather than peak FPS. Max-clock request may have no effect or worsen sustained
+performance. Separate perf11 package preserves perf10 installation.
