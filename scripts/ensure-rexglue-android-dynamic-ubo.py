@@ -46,11 +46,15 @@ once(p,"  // Guest draw constants.\n  VkDescriptorSetLayoutBinding","""  // Gues
   VkPhysicalDeviceProperties recvx_physical_properties{};
   vulkan_device->vulkan_instance()->functions().vkGetPhysicalDeviceProperties(
       vulkan_device->physical_device(), &recvx_physical_properties);
-  recvx_dynamic_ubo_ = REXCVAR_GET(recvx_dynamic_ubo) &&
+  // XenDroid reports broken dynamic-offset reads on proprietary Qualcomm.
+  // Restrict this first Android experiment to devices explicitly named Turnip.
+  const bool recvx_is_turnip = std::strstr(recvx_physical_properties.deviceName, "Turnip") ||
+      std::strstr(recvx_physical_properties.deviceName, "turnip");
+  recvx_dynamic_ubo_ = REXCVAR_GET(recvx_dynamic_ubo) && recvx_is_turnip &&
       recvx_physical_properties.limits.maxDescriptorSetUniformBuffersDynamic >=
           SpirvShaderTranslator::kConstantBufferCount;
-  REXGPU_INFO("RECVX PERF: dynamic_ubo_active={} max_dynamic_uniforms={}",
-              recvx_dynamic_ubo_,
+  REXGPU_INFO("RECVX PERF: dynamic_ubo_active={} turnip={} max_dynamic_uniforms={}",
+              recvx_dynamic_ubo_, recvx_is_turnip,
               recvx_physical_properties.limits.maxDescriptorSetUniformBuffersDynamic);
 #endif
   VkDescriptorSetLayoutBinding""")
