@@ -28,6 +28,7 @@ once(p,"  // Currently open shader storage path.","""#if REX_PLATFORM_ANDROID
 p="src/graphics/vulkan/pipeline_cache.cpp"
 once(p,"#include <cstring>","""#include <cstring>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <system_error>""")
 once(p,"namespace rex::graphics::vulkan {","""#if REX_PLATFORM_ANDROID
