@@ -104,7 +104,9 @@ once(p,"  VulkanCommandProcessor& command_processor_;\n\n  Path path_","""  Vulk
   VkPipelineCache recvx_rt_cache_ = VK_NULL_HANDLE;
   std::string recvx_rt_cache_file_;
   void RecvXOpenRenderCache();
+  void RecvXSaveRenderCache();
   void RecvXCloseRenderCache();
+  uint64_t recvx_rt_checkpoint_submission_ = 0;
 
   Path path_""")
 once(p,"#pragma once","#pragma once\n#include <string>")
@@ -166,7 +168,7 @@ once(p,"bool VulkanRenderTargetCache::Initialize(uint32_t shared_memory_binding_
               recvx_rt_cache_ != VK_NULL_HANDLE, blob.size());
 #endif
 }
-void VulkanRenderTargetCache::RecvXCloseRenderCache() {
+void VulkanRenderTargetCache::RecvXSaveRenderCache() {
   if (!recvx_rt_cache_) return;
   const auto* vd = command_processor_.GetVulkanDevice();
   const auto& dfn = vd->functions();
@@ -187,7 +189,13 @@ void VulkanRenderTargetCache::RecvXCloseRenderCache() {
       else REXGPU_INFO("RECVX PERF: render_pipeline_cache_saved_bytes={}", size);
     }
   }
-  dfn.vkDestroyPipelineCache(vd->device(), recvx_rt_cache_, nullptr);
+}
+
+void VulkanRenderTargetCache::RecvXCloseRenderCache() {
+  if (!recvx_rt_cache_) return;
+  RecvXSaveRenderCache();
+  const auto* vd = command_processor_.GetVulkanDevice();
+  vd->functions().vkDestroyPipelineCache(vd->device(), recvx_rt_cache_, nullptr);
   recvx_rt_cache_ = VK_NULL_HANDLE;
   recvx_rt_cache_file_.clear();
 }
@@ -283,3 +291,17 @@ once(p,"""    dfn.vkInvalidateMappedMemoryRanges(device, 1, &readback_memory_ran
 
     uint8_t* destination = memory_->TranslatePhysical(written_address);""")
 print("RECVX coherent UMA, fence-aware fast readback and render-target pipeline cache applied")
+
+# Save an initial cache after startup and a sparse checkpoint on the same
+# GPU command thread. Do not block on a GPU fence or touch in-flight resources.
+p="src/graphics/vulkan/render_target_cache.cpp"
+once(p,"  InitializeCommon();\\n  return true;\\n}", """  InitializeCommon();
+  RecvXSaveRenderCache();
+  return true;
+}""")
+once(p,"void VulkanRenderTargetCache::EndSubmission() {", """void VulkanRenderTargetCache::EndSubmission() {
+  if (recvx_rt_cache_ && command_processor_.GetCurrentSubmission() >=
+      recvx_rt_checkpoint_submission_ + 1800) {
+    recvx_rt_checkpoint_submission_ = command_processor_.GetCurrentSubmission();
+    RecvXSaveRenderCache();
+  }""")
