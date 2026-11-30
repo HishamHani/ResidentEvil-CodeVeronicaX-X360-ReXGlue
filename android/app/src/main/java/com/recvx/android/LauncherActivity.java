@@ -96,16 +96,32 @@ public final class LauncherActivity extends Activity {
         CheckBox async=option(column,"async_shaders","Asynchronous shader compilation (may omit cold draws)",true);
         CheckBox cache=option(column,"shader_cache","Store and precompile previously seen shaders at startup",true);
         CheckBox nativeCache=option(column,"native_pipeline_cache","Persistent native Vulkan pipeline cache (driver-specific)",true);
-        Spinner preloadWorkers=choice(column,"preload_workers","Startup precompile workers",new String[]{"4 workers (recommended)","2 workers","6 workers","Use gameplay worker count"},0);
+        Spinner preloadWorkers=choice(column,"preload_workers","Startup precompile workers",new String[]{"4 workers (recommended)","2 workers","6 workers","Use gameplay worker count","5 workers"},0);
         CheckBox fifo=option(column,"fifo_present","Prefer FIFO presentation (no immediate/mailbox)",false);
         CheckBox geometry=option(column,"avoid_geometry","Prefer vertex shader expansion / triangle lists (experimental)",false);
         CheckBox sparse=option(column,"sparse_memory","Vulkan sparse shared memory (if supported)",true);
+        CheckBox dense=option(column,"dense_host","Dense coherent shared memory (512 MB, experimental)",false);
+        CheckBox rtCache=option(column,"rt_cache","Persistent render-target pipeline cache",true);
+        Spinner resolve=choice(column,"resolve_readback","Resolve readback",new String[]{"SDK default (none)","Fast delayed staging","Full synchronous staging","Coherent UMA (experimental; full staging fallback)"},0);
+        CheckBox memexportEnabled=option(column,"memexport_enabled","CPU memexport readback (disable only for compatibility testing)",true);
+        CheckBox pageRefresh=option(column,"page_refresh","Refresh GPU-written page state (recommended for correctness)",true);
+        Button reference=new Button(this);reference.setText("XenDroid reference profile (experimental)");
+        column.addView(reference);
         CheckBox quickPoll=option(column,"short_poll","Short guest GPU-register waits (experimental)",false);
         CheckBox memexport=option(column,"fast_memexport","Fast double-buffered memory export (with fallback)",true);
         CheckBox depth=option(column,"depth_float24","Convert float24 depth in pixel shader (compatibility)",false);
-        Spinner workers=choice(column,"workers","Pipeline worker count",new String[]{"Preset default","Automatic","2 workers","4 workers"},0);
+        Spinner workers=choice(column,"workers","Pipeline worker count",new String[]{"Preset default","Automatic","2 workers","4 workers","5 workers"},0);
         Spinner budget=choice(column,"texture_budget","Texture cache budget (soft / hard)",new String[]{"384 / 768 MB (default)","512 / 1024 MB","768 / 1536 MB"},0);
         Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (4x eligible textures)","Original guest filtering (no override)","Disable anisotropy (lower quality)"},0);
+        reference.setOnClickListener(v->{
+            mode.setSelection(21);adpf.setChecked(true);idle.setChecked(true);
+            affinity.setChecked(false);async.setChecked(true);cache.setChecked(true);
+            nativeCache.setChecked(true);rtCache.setChecked(true);workers.setSelection(4);
+            preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
+            sparse.setChecked(false);dense.setChecked(true);resolve.setSelection(3);
+            budget.setSelection(0);pageRefresh.setChecked(true);memexportEnabled.setChecked(true);
+            Toast.makeText(this,"Reference profile applied. System/Turnip and max clocks remain your choice. Page coherency and memexport retained for safety.",Toast.LENGTH_LONG).show();
+        });
         TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
         play.setOnClickListener(v -> {
             int selected=mode.getSelectedItemPosition();
@@ -119,6 +135,9 @@ public final class LauncherActivity extends Activity {
                 .putExtra("preload_workers",preloadWorkers.getSelectedItemPosition())
                 .putExtra("fifo_present",fifo.isChecked()).putExtra("avoid_geometry",geometry.isChecked())
                 .putExtra("sparse_memory",sparse.isChecked()).putExtra("short_poll",quickPoll.isChecked())
+                .putExtra("dense_host",dense.isChecked()).putExtra("rt_cache",rtCache.isChecked())
+                .putExtra("resolve_readback",resolve.getSelectedItemPosition())
+                .putExtra("memexport_enabled",memexportEnabled.isChecked()).putExtra("page_refresh",pageRefresh.isChecked())
                 .putExtra("fast_memexport",memexport.isChecked()).putExtra("depth_float24",depth.isChecked())
                 .putExtra("workers",workers.getSelectedItemPosition()).putExtra("texture_budget",budget.getSelectedItemPosition())
                 .putExtra("anisotropy",aniso.getSelectedItemPosition())
@@ -140,7 +159,7 @@ public final class LauncherActivity extends Activity {
                 for(String line:new String(head,java.nio.charset.StandardCharsets.UTF_8).split("\\r?\\n")){
                     if(line.contains("RECVX PERF:")&&(line.contains("driverName:")||line.contains("Vulkan device")||
                        line.contains("custom Vulkan loader")||line.contains("startup_precompile")||
-                       line.contains("native_pipeline_cache")||line.contains("ADPF")||line.contains("mobile_affinity")))
+                       line.contains("native_pipeline_cache")||line.contains("render_pipeline_cache")||line.contains("dense_host_memory")||line.contains("ADPF")||line.contains("mobile_affinity")))
                         boot.append(line).append('\n');
                 }
                 long start=Math.max(0,f.length()-96*1024);
