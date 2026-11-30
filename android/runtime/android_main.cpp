@@ -95,6 +95,21 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     for (int i = 1; i < argc; ++i) {
         if (!argv[i]) continue;
         std::string argument(argv[i]);
+        if (argument.starts_with("--recvx-direct-game=")) {
+            auto path = argument.substr(std::string("--recvx-direct-game=").size());
+            if (!path.empty()) {
+                std::filesystem::path direct(path);
+                std::error_code access_error;
+                if (!direct.is_absolute() ||
+                    !std::filesystem::is_regular_file(direct / "Default.xex", access_error) || access_error ||
+                    !std::filesystem::is_directory(direct / "BHCV", access_error) || access_error) {
+                    __android_log_print(ANDROID_LOG_ERROR, "RECVX", "Direct game folder unavailable");
+                    return EXIT_FAILURE;
+                }
+                args[2] = "--game_data_root=" + direct.string();
+            }
+            continue;
+        }
         if (argument.starts_with("--recvx-driver-dir=")) { driver_dir = argument.substr(std::string("--recvx-driver-dir=").size()); continue; }
         if (argument.starts_with("--recvx-driver-name=")) { driver_name = argument.substr(std::string("--recvx-driver-name=").size()); continue; }
         if (argument.starts_with("--recvx-driver-hooks=")) { driver_hooks = argument.substr(std::string("--recvx-driver-hooks=").size()); continue; }
