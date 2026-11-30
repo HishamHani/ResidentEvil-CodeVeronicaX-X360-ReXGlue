@@ -79,6 +79,12 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
                 double(recvx_stats.texture_set_checks) / swaps, double(recvx_stats.texture_set_hits) / swaps,
                 double(recvx_stats.descriptor_update_calls) / swaps, recvx_stats.binding_ms / swaps,
                 REXCVAR_GET(recvx_reuse_texture_sets), double(recvx_stats.texture_rebinds_avoided) / swaps);
+    REXGPU_INFO("RECVX PERF: texture_lookup_probes/frame={:.1f} texture_fast_hits/frame={:.1f} constant_descriptor_updates/frame={:.1f} texture_descriptor_updates/frame={:.1f} descriptor_update_wall_ms/frame={:.2f}",
+                double(recvx_stats.texture_lookup_probes) / swaps,
+                double(recvx_stats.texture_fast_hits) / swaps,
+                double(recvx_stats.constant_descriptor_updates) / swaps,
+                double(recvx_stats.texture_descriptor_updates) / swaps,
+                recvx_stats.descriptor_update_ms / swaps);
     recvx_stats = {};
     swaps = 0;
     sample_start = now;
@@ -169,6 +175,11 @@ struct RecvXStats {
   uint64_t constant_unchanged = 0;
   uint64_t texture_set_checks = 0;
   uint64_t texture_set_hits = 0;
+  uint64_t texture_lookup_probes = 0;
+  uint64_t texture_fast_hits = 0;
+  uint64_t constant_descriptor_updates = 0;
+  uint64_t texture_descriptor_updates = 0;
+  double descriptor_update_ms = 0;
   uint64_t descriptor_update_calls = 0;
   uint64_t texture_rebinds_avoided = 0;
   double binding_ms = 0;
@@ -588,6 +599,7 @@ once(p, """  std::vector<VkDescriptorImageInfo> descriptor_write_image_info_;"""
   };
   // Bounded recent combinations per shader stage, never across submissions.
   std::array<std::vector<RecvXTextureSet>, 2> recvx_texture_sets_;
+  std::array<size_t, 2> recvx_texture_last_hit_{};
 #endif""")
 p="src/graphics/vulkan/command_processor.cpp"
 once(p, """    // Reset cached state of the command buffer.
@@ -595,6 +607,7 @@ once(p, """    // Reset cached state of the command buffer.
     """    // Reset cached state of the command buffer.
 #if REX_PLATFORM_ANDROID
     for (auto& sets : recvx_texture_sets_) sets.clear();
+    recvx_texture_last_hit_.fill(0);
 #endif
     dynamic_viewport_update_needed_ = true;""")
 once(p, """bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
@@ -612,7 +625,16 @@ once(p, """  // Write the new descriptor sets.
   auto try_texture_set = [&](size_t stage, uint32_t set_index, VkDescriptorSetLayout layout,
                              uint32_t textures, uint32_t samplers, size_t offset) -> bool {
     ++recvx_stats.texture_set_checks;
-    for (const auto& cached : recvx_texture_sets_[stage]) {
+    const auto& sets = recvx_texture_sets_[stage];
+    if (sets.empty()) return false;
+    const size_t first = recvx_texture_last_hit_[stage] < sets.size()
+                             ? recvx_texture_last_hit_[stage] : 0;
+    // Most recent exact hit first; on mismatch visit all other entries once.
+    // Preserve the full image view / layout / sampler comparison.
+    for (size_t probe = 0; probe < sets.size(); ++probe) {
+      const size_t index = probe == 0 ? first : (probe <= first ? probe - 1 : probe);
+      const auto& cached = sets[index];
+      ++recvx_stats.texture_lookup_probes;
       if (cached.layout != layout || cached.texture_count != textures ||
           cached.infos.size() != size_t(textures) + samplers) continue;
       bool same = true;
@@ -640,6 +662,8 @@ once(p, """  // Write the new descriptor sets.
         current_graphics_descriptor_sets_[set_index] = cached.set;
         current_graphics_descriptor_set_values_up_to_date_ |= UINT32_C(1) << set_index;
         ++recvx_stats.texture_set_hits;
+        recvx_stats.texture_fast_hits += probe == 0;
+        recvx_texture_last_hit_[stage] = index;
         return true;
       }
     }
@@ -655,6 +679,7 @@ once(p, """  // Write the new descriptor sets.
     cached.layout = layout;
     cached.set = current_graphics_descriptor_sets_[set_index];
     cached.texture_count = textures;
+    recvx_texture_last_hit_[stage] = sets.size() - 1;
     cached.infos.assign(descriptor_write_image_info_.begin() + offset,
                         descriptor_write_image_info_.begin() + offset + textures + samplers);
   };
@@ -683,6 +708,10 @@ once(p, """  if (write_descriptor_set_count) {
     """  if (write_descriptor_set_count) {
 #if REX_PLATFORM_ANDROID
     ++recvx_stats.descriptor_update_calls;
+    recvx_stats.constant_descriptor_updates +=
+        (write_descriptor_set_bits & (UINT32_C(1) << SpirvShaderTranslator::kDescriptorSetConstants)) != 0;
+    recvx_stats.texture_descriptor_updates += uint64_t(write_vertex_textures) + uint64_t(write_pixel_textures);
+    RecvXTimer recvx_descriptor_timer{recvx_stats.descriptor_update_ms, REXCVAR_GET(recvx_profile_draws)};
 #endif
     dfn.vkUpdateDescriptorSets(device, write_descriptor_set_count, write_descriptor_sets.data(), 0,
                                nullptr);
