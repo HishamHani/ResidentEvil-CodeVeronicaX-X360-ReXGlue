@@ -80,6 +80,9 @@ public final class GameActivity extends SDLActivity {
             "--clear_memory_page_state="+(mode!=5),
             "--async_shader_compilation="+getIntent().getBooleanExtra("async_shaders",true),
             "--store_shaders="+getIntent().getBooleanExtra("shader_cache",true),
+            "--recvx_native_pipeline_cache="+getIntent().getBooleanExtra("native_pipeline_cache",true),
+            "--recvx_precompile_workers="+(getIntent().getIntExtra("preload_workers",0)==1?2:
+                getIntent().getIntExtra("preload_workers",0)==2?6:getIntent().getIntExtra("preload_workers",0)==3?0:4),
             "--vulkan_allow_present_mode_immediate="+(!getIntent().getBooleanExtra("fifo_present",false)),
             "--vulkan_allow_present_mode_mailbox="+(!getIntent().getBooleanExtra("fifo_present",false)),
             "--vulkan_allow_present_mode_fifo_relaxed="+(!getIntent().getBooleanExtra("fifo_present",false)),
