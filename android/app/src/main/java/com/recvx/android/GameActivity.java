@@ -195,7 +195,7 @@ public final class GameActivity extends SDLActivity {
                 if(lastGuest>=0 && guest>=lastGuest && host>=lastHost && now>lastTime) {
                     double dt=(now-lastTime)/1000.0;
                     double game=(guest-lastGuest)/dt;
-                    fps.setText(String.format(Locale.US,"GAME %.1f FPS  |  PRESENT %.1f  |  %s ms",game,(host-lastHost)/dt,game>0?String.format(Locale.US,"%.1f",1000/game):"—"));
+                    fps.setText(String.format(Locale.US,"GAME %.1f FPS  |  HOST %.1f  |  %s ms",game,(host-lastHost)/dt,game>0?String.format(Locale.US,"%.1f",1000/game):"—"));
                 } else fps.setText("GAME — FPS  |  PRESENT —");
                 lastGuest=guest;lastHost=host;lastTime=now;
             } catch(UnsatisfiedLinkError e) {
@@ -244,6 +244,8 @@ public final class GameActivity extends SDLActivity {
             "--recvx_dedup_index_bind="+reuse,
             "--recvx_reuse_constants="+constantReuse,
             "--recvx_skip_same_constants="+getIntent().getBooleanExtra("skip_same_constants",false),
+            "--recvx_dynamic_ubo="+getIntent().getBooleanExtra("dynamic_ubo",true),
+            "--recvx_disable_desktop_toasts="+getIntent().getBooleanExtra("disable_desktop_toasts",true),
             "--recvx_reuse_texture_sets="+textureReuse,
             "--vulkan_dynamic_rendering="+(mode!=16),
             "--recvx_profile_draws="+getIntent().getBooleanExtra("profile_draws",false),
@@ -258,7 +260,7 @@ public final class GameActivity extends SDLActivity {
             "--async_shader_compilation="+getIntent().getBooleanExtra("async_shaders",true),
             "--store_shaders="+getIntent().getBooleanExtra("shader_cache",true),
             "--recvx_native_pipeline_cache="+getIntent().getBooleanExtra("native_pipeline_cache",true),
-            "--recvx_immutable_uniform_cache="+getIntent().getBooleanExtra("immutable_uniform_cache",false),
+            "--recvx_immutable_uniform_cache="+(!getIntent().getBooleanExtra("dynamic_ubo",true)&&getIntent().getBooleanExtra("immutable_uniform_cache",false)),
             "--recvx_precompile_workers="+(getIntent().getIntExtra("preload_workers",0)==1?2:
                 getIntent().getIntExtra("preload_workers",0)==2?6:getIntent().getIntExtra("preload_workers",0)==3?0:getIntent().getIntExtra("preload_workers",0)==4?5:4),
             "--vulkan_allow_present_mode_immediate="+(!getIntent().getBooleanExtra("fifo_present",false)),
