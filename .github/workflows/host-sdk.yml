@@ -1,7 +1,7 @@
-name: RECVX Android 0.1.19 Performance UI APK
+name: RECVX Android 0.1.20 Runtime Overhaul APK
 on:
   push:
-    branches: [performance-ui-0119]
+    branches: [runtime-overhaul-0120]
     paths:
       - 'build.sh'
       - 'scripts/**'
@@ -25,7 +25,7 @@ jobs:
           test ! -f game/Default.xex
           bash -n build.sh
           bash -n scripts/android-build-runtime.sh
-          python3 -m py_compile scripts/ensure-rexglue-android-performance.py scripts/ensure-rexglue-android-driver.py scripts/ensure-rexglue-android-shader-cache.py scripts/ensure-rexglue-android-uma.py scripts/ensure-rexglue-android-descriptors.py
+          python3 -m py_compile scripts/ensure-rexglue-android-performance.py scripts/ensure-rexglue-android-driver.py scripts/ensure-rexglue-android-shader-cache.py scripts/ensure-rexglue-android-uma.py scripts/ensure-rexglue-android-descriptors.py scripts/ensure-rexglue-android-dynamic-ubo.py
           bash -n scripts/android-build-adrenotools.sh
       - uses: actions/setup-java@v4
         with:
@@ -91,7 +91,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-0.1.19-Performance-UI
+          name: RECVX-Android-0.1.20-Runtime-Overhaul
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
