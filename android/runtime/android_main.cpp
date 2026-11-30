@@ -1,3 +1,4 @@
+#include <cstdio>
 // Entry point invoked by SDLActivity, on the SDL application thread.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_system.h>
@@ -128,15 +129,33 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
         std::getenv("RECVX_MOBILE_HINT"), std::getenv("RECVX_MOBILE_IDLE"),
         std::getenv("RECVX_MOBILE_AFFINITY"));
     unsetenv("RECVX_DRIVER_DIR"); unsetenv("RECVX_DRIVER_NAME"); unsetenv("RECVX_DRIVER_HOOKS");
-    std::filesystem::path imported(driver_dir);
-    if (!driver_dir.empty() && !driver_name.empty() && !driver_hooks.empty() &&
-        imported.parent_path() == root / "gpu-drivers" &&
-        std::filesystem::path(driver_name).filename() == driver_name &&
-        std::filesystem::is_regular_file(imported / driver_name, ec) && !ec) {
+    // SDL and Java may report different aliases of the same private directory.
+    // Compare canonical paths, not strings, and reject paths outside gpu-drivers.
+    std::error_code root_ec, dir_ec, lib_ec, hooks_ec;
+    auto driver_root = std::filesystem::canonical(root / "gpu-drivers", root_ec);
+    auto imported = std::filesystem::canonical(driver_dir, dir_ec);
+    auto driver_lib = std::filesystem::canonical(imported / driver_name, lib_ec);
+    bool requested = !driver_name.empty() && driver_name != "null";
+    bool name_ok = requested && driver_name != "." && driver_name != ".." &&
+        std::filesystem::path(driver_name).filename() == driver_name;
+    bool path_ok = !root_ec && !dir_ec && imported.parent_path() == driver_root;
+    bool library_ok = !lib_ec && driver_lib.parent_path() == imported &&
+        std::filesystem::is_regular_file(driver_lib, lib_ec) && !lib_ec;
+    bool hooks_ok = !driver_hooks.empty() &&
+        std::filesystem::is_regular_file(std::filesystem::path(driver_hooks) / "libadrenotools.so", hooks_ec) && !hooks_ec;
+    auto trace_path = (root / "logs" / "driver-loader.log").string();
+    setenv("RECVX_DRIVER_TRACE", trace_path.c_str(), 1);
+    if (FILE* trace = fopen(trace_path.c_str(), "a")) {
+        fprintf(trace, "request=%d name_ok=%d canonical_parent_ok=%d library_ok=%d hooks_ok=%d\n",
+                int(requested), int(name_ok), int(path_ok), int(library_ok), int(hooks_ok));
+        fclose(trace);
+    }
+    if (requested && name_ok && path_ok && library_ok && hooks_ok) {
         auto dir = imported.string() + "/";
         setenv("RECVX_DRIVER_DIR", dir.c_str(), 1);
         setenv("RECVX_DRIVER_NAME", driver_name.c_str(), 1);
-        setenv("RECVX_DRIVER_HOOKS", driver_hooks.c_str(), 1);
+        auto hooks = driver_hooks.back() == '/' ? driver_hooks : driver_hooks + "/";
+        setenv("RECVX_DRIVER_HOOKS", hooks.c_str(), 1);
         // Keep system and each installed driver shader caches isolated.
         args[4] = "--cache_root=" + (root / "cache-drivers" / imported.filename()).string();
     }
