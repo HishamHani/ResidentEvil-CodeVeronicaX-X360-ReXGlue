@@ -110,11 +110,11 @@ public final class GameActivity extends SDLActivity {
         return new String[]{"c++_shared","SDL3","rexruntime","recvx"};
     }
     @Override protected String[] getArguments(){
-        int mode=getIntent().getIntExtra("perf_mode",21);
+        int mode=getIntent().getIntExtra("perf_mode",25);
         boolean reuse=mode>=10&&mode<=12;
-        boolean textureReuse=mode>=19&&mode<=24;
+        boolean textureReuse=mode==25||(mode>=19&&mode<=24);
         boolean constantReuse=mode==17||mode==18||textureReuse;
-        boolean mobile=mode>=13&&mode<=24;
+        boolean mobile=mode>=13&&mode<=25;
         boolean balanced=mode==6||reuse||mobile;
         boolean deferred=mode==2||balanced||mode==9;
         boolean directFence=balanced||mode==8;
@@ -182,6 +182,7 @@ public final class GameActivity extends SDLActivity {
             .append("\nAndroid API: ").append(Build.VERSION.SDK_INT).append("\n");
         try{data.append("App version: ").append(getPackageManager().getPackageInfo(getPackageName(),0).versionName).append('\n');}
         catch(Exception ignored){}
+        data.append("Performance mode index: ").append(getIntent().getIntExtra("perf_mode",25)).append('\n');
         data.append("Requested GPU turbo: ").append(getIntent().getBooleanExtra("gpu_turbo",false)).append('\n');
         for(String arg:args){
             if(arg.startsWith("--recvx-direct-game=")){
