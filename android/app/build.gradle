@@ -5,11 +5,11 @@ android {
     compileSdk 35
     ndkVersion '28.2.13676358'
     defaultConfig {
-        applicationId 'com.recvx.android.perf15'
+        applicationId 'com.recvx.android.perf16'
         minSdk 26
         targetSdk 35
-        versionCode 16
-        versionName '0.1.15-direct-storage'
+        versionCode 17
+        versionName '0.1.16-driver-cache'
         ndk { abiFilters 'arm64-v8a' }
     }
     sourceSets {
