@@ -1,7 +1,7 @@
-name: RECVX Android 0.1.18 In-Game Menu APK
+name: RECVX Android 0.1.19 Performance UI APK
 on:
   push:
-    branches: [in-game-menu-0118]
+    branches: [performance-ui-0119]
     paths:
       - 'build.sh'
       - 'scripts/**'
@@ -91,7 +91,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-0.1.18-In-Game-Menu
+          name: RECVX-Android-0.1.19-Performance-UI
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
