@@ -130,3 +130,20 @@ once(p,"    deferred_command_buffer_.CmdVkBindDescriptorSets(\n        VK_PIPELI
         recvx_bind_dynamic ? SpirvShaderTranslator::kConstantBufferCount : 0,
         recvx_bind_dynamic ? recvx_dynamic_offsets.data() : nullptr);""")
 print("RECVX dynamic constant UBO path applied")
+
+# The Android activity already owns its menu, touch overlay and FPS display.
+# Disable only the SDK's desktop achievement notification drawer, not actual
+# achievement unlock tracking or guest/system dialogs.
+p="src/ui/rex_app.cpp"
+once(p,'REXCVAR_DEFINE_STRING(gpu_plugin, "", "GPU",','''#if REX_PLATFORM_ANDROID
+REXCVAR_DEFINE_BOOL(recvx_disable_desktop_toasts, false, "UI/Presenter",
+                    "Disable the SDK desktop achievement notification drawer")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#endif
+REXCVAR_DEFINE_STRING(gpu_plugin, "", "GPU",''')
+once(p,"    if (!achievement_notification_) {","""    if (!achievement_notification_
+#if REX_PLATFORM_ANDROID
+        && !REXCVAR_GET(recvx_disable_desktop_toasts)
+#endif
+    ) {""")
+print("RECVX optional desktop toast suppression applied")
