@@ -125,6 +125,8 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
         // Keep system and each installed driver shader caches isolated.
         args[4] = "--cache_root=" + (root / "cache-drivers" / imported.filename()).string();
     }
+    // Same app-private driver-specific root as game pipeline storage.
+    setenv("RECVX_RT_CACHE_ROOT", args[4].substr(std::string("--cache_root=").size()).c_str(), 1);
     std::vector<char*> ptrs;
     for (auto& arg : args) ptrs.push_back(arg.data());
     ptrs.push_back(nullptr);
