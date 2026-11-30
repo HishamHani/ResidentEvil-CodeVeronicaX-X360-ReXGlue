@@ -96,6 +96,7 @@ public final class DiagnosticShare extends ContentProvider {
                         try(ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(output)))){
                             copySnapshot(zip,new File(logs,"recvx.log"),"recvx.log");
                             copySnapshot(zip,new File(logs,"gpu-clocks.log"),"gpu-clocks.log");
+                            copySnapshot(zip,new File(logs,"driver-loader.log"),"driver-loader.log");
                             copySnapshot(zip,new File(logs,"session-settings.txt"),"session-settings.txt");
                             zip.putNextEntry(new ZipEntry("export-info.txt"));
                             String info="RECVX diagnostic snapshot\nExport UTC epoch ms: "+System.currentTimeMillis()+
