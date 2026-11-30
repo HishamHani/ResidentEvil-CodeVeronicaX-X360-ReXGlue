@@ -121,12 +121,13 @@ public final class GameActivity extends SDLActivity {
         int split=mode==21?1300:(mode==14||mode==22)?0:(mode==18||mode==20||mode==23)?1024:(mode==12||mobile)?4096:mode==11?256:mode==3?128:mode==4?512:(balanced||mode==9?1024:0);
         int shaderWorkers=mode==15?4:(balanced||mode==7?2:-1);
         int workers=getIntent().getIntExtra("workers",0);
-        if(workers==1)shaderWorkers=-1;else if(workers==2)shaderWorkers=2;else if(workers==3)shaderWorkers=4;
+        if(workers==1)shaderWorkers=-1;else if(workers==2)shaderWorkers=2;else if(workers==3)shaderWorkers=4;else if(workers==4)shaderWorkers=5;
         int budget=getIntent().getIntExtra("texture_budget",0);
         int soft=budget==2?768:budget==1?512:384;
         int hard=budget==2?1536:budget==1?1024:768;
         int aniso=getIntent().getIntExtra("anisotropy",0);
         boolean expand=getIntent().getBooleanExtra("avoid_geometry",false);
+        int resolve=getIntent().getIntExtra("resolve_readback",0);
         return new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode==1||mode==2||getIntent().getBooleanExtra("short_poll",false)),
             "--vulkan_submit_on_primary_buffer_end="+(!deferred),
             "--recvx_midframe_draws="+split,
@@ -137,12 +138,19 @@ public final class GameActivity extends SDLActivity {
             "--recvx_reuse_texture_sets="+textureReuse,
             "--vulkan_dynamic_rendering="+(mode!=16),
             "--recvx_profile_draws="+getIntent().getBooleanExtra("profile_draws",false),
-            "--clear_memory_page_state="+(mode!=5),
+            "--clear_memory_page_state="+(mode!=5&&getIntent().getBooleanExtra("page_refresh",true)),
+            "--recvx_dense_host_memory="+(resolve==3||getIntent().getBooleanExtra("dense_host",false)),
+            "--recvx_uma_resolve="+(resolve==3),
+            "--readback_resolve="+(resolve==1?"fast":resolve>=2?"full":"none"),
+            "--recvx_render_pipeline_cache="+getIntent().getBooleanExtra("rt_cache",true),
+            "--readback_memexport="+getIntent().getBooleanExtra("memexport_enabled",true),
+            "--render_target_path_vulkan=fbo",
+            "--swap_post_effect=none",
             "--async_shader_compilation="+getIntent().getBooleanExtra("async_shaders",true),
             "--store_shaders="+getIntent().getBooleanExtra("shader_cache",true),
             "--recvx_native_pipeline_cache="+getIntent().getBooleanExtra("native_pipeline_cache",true),
             "--recvx_precompile_workers="+(getIntent().getIntExtra("preload_workers",0)==1?2:
-                getIntent().getIntExtra("preload_workers",0)==2?6:getIntent().getIntExtra("preload_workers",0)==3?0:4),
+                getIntent().getIntExtra("preload_workers",0)==2?6:getIntent().getIntExtra("preload_workers",0)==3?0:getIntent().getIntExtra("preload_workers",0)==4?5:4),
             "--vulkan_allow_present_mode_immediate="+(!getIntent().getBooleanExtra("fifo_present",false)),
             "--vulkan_allow_present_mode_mailbox="+(!getIntent().getBooleanExtra("fifo_present",false)),
             "--vulkan_allow_present_mode_fifo_relaxed="+(!getIntent().getBooleanExtra("fifo_present",false)),
