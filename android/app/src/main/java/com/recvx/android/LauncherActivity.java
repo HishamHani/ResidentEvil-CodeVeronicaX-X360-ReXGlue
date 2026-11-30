@@ -99,9 +99,10 @@ public final class LauncherActivity extends Activity {
             "Constant reuse + large batches", "Constant reuse + 1024 draws",
             "Texture + constant reuse (recommended)", "Texture + constant reuse + 1024 draws",
             "Mobile Native (1300 draws)", "Mobile Native (no forced splits)",
-            "Mobile Native (1024 draws)", "Mobile Native (4096 draws)"};
+            "Mobile Native (1024 draws)", "Mobile Native (4096 draws)",
+            "Native 4096 + texture / constant reuse (new test)"};
         mode.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, modes));
-        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",21))));
+        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",25))));
         column.addView(mode);
         CheckBox showFps=new CheckBox(this);
         showFps.setText("Show internal FPS overlay");
