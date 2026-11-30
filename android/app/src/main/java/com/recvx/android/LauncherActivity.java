@@ -89,7 +89,9 @@ public final class LauncherActivity extends Activity {
         CheckBox idle=option(column,"adaptive_idle","Adaptive GPU command idle wait",true);
         CheckBox affinity=option(column,"gpu_affinity","Prefer fast CPU cluster for GPU command thread (experimental)",false);
         CheckBox async=option(column,"async_shaders","Asynchronous shader compilation (may omit cold draws)",true);
-        CheckBox cache=option(column,"shader_cache","Store compiled shaders",true);
+        CheckBox cache=option(column,"shader_cache","Store and precompile previously seen shaders at startup",true);
+        CheckBox nativeCache=option(column,"native_pipeline_cache","Persistent native Vulkan pipeline cache (driver-specific)",true);
+        Spinner preloadWorkers=choice(column,"preload_workers","Startup precompile workers",new String[]{"4 workers (recommended)","2 workers","6 workers","Use gameplay worker count"},0);
         CheckBox fifo=option(column,"fifo_present","Prefer FIFO presentation (no immediate/mailbox)",false);
         CheckBox geometry=option(column,"avoid_geometry","Prefer vertex shader expansion / triangle lists (experimental)",false);
         CheckBox sparse=option(column,"sparse_memory","Vulkan sparse shared memory (if supported)",true);
@@ -108,6 +110,8 @@ public final class LauncherActivity extends Activity {
                 .putExtra("profile_draws",profileDraws.isChecked()).putExtra("adpf",adpf.isChecked())
                 .putExtra("adaptive_idle",idle.isChecked()).putExtra("gpu_affinity",affinity.isChecked())
                 .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
+                .putExtra("native_pipeline_cache",nativeCache.isChecked())
+                .putExtra("preload_workers",preloadWorkers.getSelectedItemPosition())
                 .putExtra("fifo_present",fifo.isChecked()).putExtra("avoid_geometry",geometry.isChecked())
                 .putExtra("sparse_memory",sparse.isChecked()).putExtra("short_poll",quickPoll.isChecked())
                 .putExtra("fast_memexport",memexport.isChecked()).putExtra("depth_float24",depth.isChecked())
@@ -122,12 +126,23 @@ public final class LauncherActivity extends Activity {
             File log=new File(getFilesDir(),"logs/recvx.log");
             if(!log.isFile()){Toast.makeText(this,"No game log yet",Toast.LENGTH_SHORT).show();return;}
             try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(log,"r")){
+                // Preserve the boot driver and precompile records even when a long
+                // session moves them outside the tail of the log.
+                int headSize=(int)Math.min(f.length(),256*1024);
+                byte[] head=new byte[headSize]; f.readFully(head);
+                StringBuilder boot=new StringBuilder();
+                for(String line:new String(head,java.nio.charset.StandardCharsets.UTF_8).split("\\r?\\n")){
+                    if(line.contains("RECVX PERF:")&&(line.contains("driverName:")||line.contains("Vulkan device")||
+                       line.contains("custom Vulkan loader")||line.contains("startup_precompile")||
+                       line.contains("native_pipeline_cache")||line.contains("ADPF")||line.contains("mobile_affinity")))
+                        boot.append(line).append('\n');
+                }
                 long start=Math.max(0,f.length()-96*1024);
                 f.seek(start); byte[] bytes=new byte[(int)(f.length()-start)];f.readFully(bytes);
                 String data=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
                 StringBuilder perf=new StringBuilder();
                 for(String line:data.split("\\r?\\n"))if(line.contains("RECVX PERF:"))perf.append(line).append('\n');
-                String report=perf.length()>0?perf.toString():data;
+                String report=boot.toString()+(perf.length()>0?perf.toString():data);
                 Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT,"RECVX performance").putExtra(Intent.EXTRA_TEXT,report);
                 startActivity(Intent.createChooser(send,"Share RECVX log"));
