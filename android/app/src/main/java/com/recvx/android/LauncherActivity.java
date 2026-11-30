@@ -102,7 +102,7 @@ public final class LauncherActivity extends Activity {
         CheckBox sparse=option(column,"sparse_memory","Vulkan sparse shared memory (if supported)",true);
         CheckBox dense=option(column,"dense_host","Dense coherent shared memory (512 MB, experimental)",false);
         CheckBox rtCache=option(column,"rt_cache","Persistent render-target pipeline cache",true);
-        Spinner resolve=choice(column,"resolve_readback","Resolve readback",new String[]{"SDK default (none)","Fast delayed staging","Full synchronous staging","Coherent UMA (experimental; full staging fallback)"},0);
+        Spinner resolve=choice(column,"resolve_readback","Resolve readback",new String[]{"SDK default (none)","Fast Readbacks (fence-aware delayed staging)","Full synchronous staging","Coherent UMA (experimental; full staging fallback)"},0);
         CheckBox memexportEnabled=option(column,"memexport_enabled","CPU memexport readback (disable only for compatibility testing)",true);
         CheckBox pageRefresh=option(column,"page_refresh","Refresh GPU-written page state (recommended for correctness)",true);
         Button reference=new Button(this);reference.setText("XenDroid reference profile (experimental)");
@@ -118,9 +118,9 @@ public final class LauncherActivity extends Activity {
             affinity.setChecked(false);async.setChecked(true);cache.setChecked(true);
             nativeCache.setChecked(true);rtCache.setChecked(true);workers.setSelection(4);
             preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
-            sparse.setChecked(false);dense.setChecked(true);resolve.setSelection(3);
+            sparse.setChecked(false);dense.setChecked(true);resolve.setSelection(1);memexport.setChecked(true);
             budget.setSelection(0);pageRefresh.setChecked(true);memexportEnabled.setChecked(true);
-            Toast.makeText(this,"Reference profile applied. System/Turnip and max clocks remain your choice. Page coherency and memexport retained for safety.",Toast.LENGTH_LONG).show();
+            Toast.makeText(this,"Reference profile: Fast Readbacks + dense memory. UMA is a separate synchronized test. System/Turnip and max clocks remain your choice.",Toast.LENGTH_LONG).show();
         });
         TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
         play.setOnClickListener(v -> {
