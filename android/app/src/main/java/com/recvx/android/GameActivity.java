@@ -128,7 +128,7 @@ public final class GameActivity extends SDLActivity {
         int aniso=getIntent().getIntExtra("anisotropy",0);
         boolean expand=getIntent().getBooleanExtra("avoid_geometry",false);
         int resolve=getIntent().getIntExtra("resolve_readback",0);
-        return new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode==1||mode==2||getIntent().getBooleanExtra("short_poll",false)),
+        String[] args=new String[]{"--log_level=info", "--recvx_short_gpu_poll="+(mode==1||mode==2||getIntent().getBooleanExtra("short_poll",false)),
             "--vulkan_submit_on_primary_buffer_end="+(!deferred),
             "--recvx_midframe_draws="+split,
             "--vulkan_pipeline_creation_threads="+shaderWorkers,
@@ -170,6 +170,25 @@ public final class GameActivity extends SDLActivity {
             "--recvx-mobile-hint="+getIntent().getBooleanExtra("adpf",true),
             "--recvx-mobile-idle="+getIntent().getBooleanExtra("adaptive_idle",true),
             "--recvx-mobile-affinity="+getIntent().getBooleanExtra("gpu_affinity",false)};
+        writeSessionSettings(args);
+        return args;
+    }
+    private void writeSessionSettings(String[] args){
+        java.io.File directory=new java.io.File(getFilesDir(),"logs");
+        directory.mkdirs();
+        StringBuilder data=new StringBuilder("Session start epoch ms: "+System.currentTimeMillis()+"\n");
+        data.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+            .append("\nAndroid API: ").append(Build.VERSION.SDK_INT).append("\n");
+        try{data.append("App version: ").append(getPackageManager().getPackageInfo(getPackageName(),0).versionName).append('\n');}
+        catch(Exception ignored){}
+        data.append("Requested GPU turbo: ").append(getIntent().getBooleanExtra("gpu_turbo",false)).append('\n');
+        for(String arg:args){
+            if(arg.startsWith("--recvx-driver-dir=")||arg.startsWith("--recvx-driver-hooks="))continue;
+            data.append(arg).append('\n');
+        }
+        try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(directory,"session-settings.txt"),false)){
+            out.write(data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }catch(java.io.IOException ignored){}
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
