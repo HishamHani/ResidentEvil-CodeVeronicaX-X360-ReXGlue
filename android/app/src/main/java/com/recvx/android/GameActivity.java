@@ -4,6 +4,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.Build;
+import android.os.PowerManager;
 import android.widget.TextView;
 import java.util.Locale;
 import android.view.*;
@@ -19,6 +21,64 @@ public final class GameActivity extends SDLActivity {
     private long lastGuest=-1, lastHost=-1, lastTime=0;
     private boolean fpsRunning;
     private static native long nativeFrameCount(boolean host);
+    // Result: 1 = request sent to void AdrenoTools function (not verified),
+    // 0 = native game not ready / no active request, -1 = loader unavailable.
+    private static native int nativeSetGpuTurbo(boolean enabled);
+    private boolean turboRequested, turboResumed, turboSent, turboThermalTrip;
+    private int lastTurboResult=Integer.MIN_VALUE;
+    private final Handler turboHandler=new Handler(Looper.getMainLooper());
+    private void logTurbo(String message){
+        String line=System.currentTimeMillis()+" RECVX PERF: gpu_turbo "+message;
+        android.util.Log.i("RECVX",line);
+        java.io.File directory=new java.io.File(getFilesDir(),"logs");
+        directory.mkdirs();
+        try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(directory,"gpu-clocks.log"),true)){
+            out.write((line+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }catch(java.io.IOException ignored){}
+    }
+    private void releaseTurbo(String reason){
+        if(!turboSent)return;
+        int result=-1;
+        try{result=nativeSetGpuTurbo(false);}catch(UnsatisfiedLinkError ignored){}
+        turboSent=false;lastTurboResult=Integer.MIN_VALUE;
+        logTurbo("release="+reason+" dispatch="+result);
+    }
+    private final Runnable checkTurbo=new Runnable(){
+        @Override public void run(){
+            if(!turboRequested||!turboResumed||!hasWindowFocus()||turboThermalTrip)return;
+            int thermal;
+            try{
+                PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
+                if(pm==null)throw new IllegalStateException("No power service");
+                thermal=pm.getCurrentThermalStatus();
+            }catch(RuntimeException e){
+                turboThermalTrip=true;releaseTurbo("thermal_status_unavailable");
+                logTurbo("disabled: thermal status unavailable");return;
+            }
+            if(thermal>=PowerManager.THERMAL_STATUS_MODERATE){
+                turboThermalTrip=true;releaseTurbo("thermal_warning");
+                logTurbo("thermal_status="+thermal+" disabled_until_next_launch");
+                return;
+            }
+            if(!turboSent){
+                int result=-1;
+                try{result=nativeSetGpuTurbo(true);}catch(UnsatisfiedLinkError ignored){}
+                if(result!=lastTurboResult){
+                    logTurbo("enable_dispatch="+result+" thermal_status="+thermal+
+                        " actual_frequency_unverified");lastTurboResult=result;
+                }
+                turboSent=result==1;
+                if(result<0)return;
+            }
+            turboHandler.postDelayed(this,2000);
+        }
+    };
+    private void refreshTurbo(){
+        turboHandler.removeCallbacks(checkTurbo);
+        if(turboRequested&&turboResumed&&hasWindowFocus()&&!turboThermalTrip)
+            turboHandler.post(checkTurbo);
+        else releaseTurbo("not_foreground");
+    }
     private final Runnable sampleFps = new Runnable() {
         @Override public void run() {
             if (!fpsRunning || fps==null) return;
@@ -104,6 +164,8 @@ public final class GameActivity extends SDLActivity {
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        turboRequested=Build.VERSION.SDK_INT>=29&&getIntent().getBooleanExtra("gpu_turbo",false);
+        if(turboRequested)logTurbo("session_start requested=true");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(mLayout==null)return;
         touch=new TouchPad(this);
@@ -129,7 +191,16 @@ public final class GameActivity extends SDLActivity {
         }
         toggle.setOnClickListener(v->{touch.releaseAll();touch.setVisibility(touch.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);});
     }
-    @Override protected void onResume(){super.onResume();startFps();}
-    @Override protected void onPause(){stopFps();if(touch!=null)touch.releaseAll();super.onPause();}
-    @Override protected void onDestroy(){stopFps();if(touch!=null)touch.releaseAll();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();startFps();turboResumed=true;refreshTurbo();}
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);refreshTurbo();
+    }
+    @Override protected void onPause(){
+        turboResumed=false;turboHandler.removeCallbacks(checkTurbo);releaseTurbo("pause");
+        stopFps();if(touch!=null)touch.releaseAll();super.onPause();
+    }
+    @Override protected void onDestroy(){
+        turboResumed=false;turboHandler.removeCallbacks(checkTurbo);releaseTurbo("destroy");
+        stopFps();if(touch!=null)touch.releaseAll();super.onDestroy();
+    }
 }
