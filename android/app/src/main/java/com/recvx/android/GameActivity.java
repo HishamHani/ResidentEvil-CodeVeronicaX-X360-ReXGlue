@@ -12,11 +12,117 @@ import android.view.*;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.RelativeLayout;
+import android.app.AlertDialog;
+import android.hardware.input.InputManager;
+import android.widget.LinearLayout;
+import android.widget.CheckBox;
+import android.widget.SeekBar;
+import android.content.SharedPreferences;
 import org.libsdl.app.SDLActivity;
 
 public final class GameActivity extends SDLActivity {
     private TouchPad touch;
     private TextView fps;
+    private Button menuButton;
+    private LinearLayout editorBar;
+    private TextView editorSelection;
+    private AlertDialog settingsDialog;
+    private InputManager inputManager;
+    private boolean listening, showTouch=true, autoHide=true, showFps=true;
+    private final InputManager.InputDeviceListener deviceListener=new InputManager.InputDeviceListener(){
+        public void onInputDeviceAdded(int id){refreshTouchVisibility();}
+        public void onInputDeviceRemoved(int id){refreshTouchVisibility();}
+        public void onInputDeviceChanged(int id){refreshTouchVisibility();}
+    };
+    private SharedPreferences controlsPrefs(){return getSharedPreferences("controls",0);}
+    private boolean physicalGamepad(InputDevice d){
+        return d!=null&&!d.isVirtual()&&
+            (((d.getSources()&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD)||
+             ((d.getSources()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK));
+    }
+    private boolean physicalGamepadConnected(){
+        if(inputManager==null)return false;
+        for(int id:inputManager.getInputDeviceIds())if(physicalGamepad(inputManager.getInputDevice(id)))return true;
+        return false;
+    }
+    private void refreshTouchVisibility(){
+        if(touch==null)return;
+        boolean visible=touch.isEditing()||(showTouch&&!(autoHide&&physicalGamepadConnected()));
+        if(touch.getVisibility()!=(visible?View.VISIBLE:View.GONE)){
+            touch.releaseAll();touch.setVisibility(visible?View.VISIBLE:View.GONE);
+        }
+    }
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private void setFpsVisible(boolean value){
+        showFps=value;controlsPrefs().edit().putBoolean("show_fps_live",value).apply();
+        if(fps!=null){fps.setVisibility(value?View.VISIBLE:View.GONE);if(value)startFps();else stopFps();}
+    }
+    private void startEditor(){
+        if(touch==null||editorBar!=null)return;
+        touch.setEditing(true);refreshTouchVisibility();
+        editorBar=new LinearLayout(this);editorBar.setGravity(Gravity.CENTER);editorBar.setBackgroundColor(0xe5262626);
+        editorSelection=new TextView(this);editorSelection.setTextColor(0xfff3d18a);editorSelection.setPadding(dp(8),0,dp(8),0);
+        editorBar.addView(editorSelection);
+        Button smaller=new Button(this);smaller.setText("−");editorBar.addView(smaller);
+        Button bigger=new Button(this);bigger.setText("+");editorBar.addView(bigger);
+        Button done=new Button(this);done.setText("Done");editorBar.addView(done);
+        Runnable update=()->editorSelection.setText(touch.selectedLabel()+"  "+touch.selectedScale()+"%");
+        touch.setSelectionChanged(update);update.run();
+        smaller.setOnClickListener(v->{touch.setSelectedScale(touch.selectedScale()-5);update.run();});
+        bigger.setOnClickListener(v->{touch.setSelectedScale(touch.selectedScale()+5);update.run();});
+        done.setOnClickListener(v->finishEditor());
+        RelativeLayout.LayoutParams ep=new RelativeLayout.LayoutParams(-2,-2);
+        ep.addRule(RelativeLayout.CENTER_HORIZONTAL);ep.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+        mLayout.addView(editorBar,ep);menuButton.setVisibility(View.GONE);
+    }
+    private void finishEditor(){
+        if(editorBar==null)return;
+        touch.setSelectionChanged(null);touch.setEditing(false);
+        mLayout.removeView(editorBar);editorBar=null;editorSelection=null;
+        menuButton.setVisibility(View.VISIBLE);refreshTouchVisibility();
+    }
+    private void check(LinearLayout box,String label,boolean value,android.widget.CompoundButton.OnCheckedChangeListener listener){
+        CheckBox c=new CheckBox(this);c.setText(label);c.setChecked(value);box.addView(c);c.setOnCheckedChangeListener(listener);
+    }
+    private void slide(LinearLayout box,String label,int min,int max,int value,java.util.function.IntConsumer apply){
+        TextView text=new TextView(this);text.setText(label+"  "+value+"%");box.addView(text);
+        SeekBar bar=new SeekBar(this);bar.setMax(max-min);bar.setProgress(value-min);box.addView(bar);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int p,boolean user){text.setText(label+"  "+(p+min)+"%");if(user)apply.accept(p+min);}
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){}
+        });
+    }
+    private void showSettings(){
+        if(touch==null||editorBar!=null||(settingsDialog!=null&&settingsDialog.isShowing()))return;
+        touch.releaseAll();
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(8),dp(18),dp(8));
+        TextView title=new TextView(this);title.setText("CONTROLS");title.setTextColor(0xffb08838);box.addView(title);
+        check(box,"Show touch controls",showTouch,(b,v)->{showTouch=v;controlsPrefs().edit().putBoolean("show_touch",v).apply();refreshTouchVisibility();});
+        check(box,"Auto-hide with physical gamepad",autoHide,(b,v)->{autoHide=v;controlsPrefs().edit().putBoolean("auto_hide",v).apply();refreshTouchVisibility();});
+        slide(box,"Global scale",60,150,touch.getGlobalScale(),touch::setGlobalScale);
+        slide(box,"Opacity",0,80,touch.getOpacity(),touch::persistOpacity);
+        Button edit=new Button(this);edit.setText("Edit individual buttons");box.addView(edit);
+        edit.setOnClickListener(v->{settingsDialog.dismiss();startEditor();});
+        Button reset=new Button(this);reset.setText("Reset touch layout");box.addView(reset);
+        reset.setOnClickListener(v->{touch.resetLayout();settingsDialog.dismiss();showSettings();});
+        TextView perf=new TextView(this);perf.setText("PERFORMANCE / DIAGNOSTICS");perf.setTextColor(0xffb08838);box.addView(perf);
+        check(box,"Show GAME / PRESENT FPS and frame time",showFps,(b,v)->setFpsVisible(v));
+        if(Build.VERSION.SDK_INT>=29)check(box,"Request GPU turbo (thermal protection remains active)",turboRequested,(b,v)->{turboRequested=v;logTurbo("live_setting requested="+v);refreshTurbo();});
+        Button export=new Button(this);export.setText("Export diagnostics");box.addView(export);export.setOnClickListener(v->{settingsDialog.dismiss();DiagnosticShare.share(this);});
+        TextView note=new TextView(this);note.setText("Vulkan driver, shader workers and memory settings require relaunch. Frame generation is not implemented.");box.addView(note);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(box);
+        settingsDialog=new AlertDialog.Builder(this).setTitle("RECVX — Settings").setView(scroll).setPositiveButton("Close",null).create();
+        settingsDialog.setOnDismissListener(d->{touch.releaseAll();refreshTouchVisibility();});
+        settingsDialog.show();
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        if(event.getKeyCode()==KeyEvent.KEYCODE_BUTTON_MODE&&physicalGamepad(event.getDevice())){
+            if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0){if(editorBar!=null)finishEditor();else showSettings();}
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
     private final Handler fpsHandler = new Handler(Looper.getMainLooper());
     private long lastGuest=-1, lastHost=-1, lastTime=0;
     private boolean fpsRunning;
@@ -87,7 +193,8 @@ public final class GameActivity extends SDLActivity {
                 long now=SystemClock.elapsedRealtime();
                 if(lastGuest>=0 && guest>=lastGuest && host>=lastHost && now>lastTime) {
                     double dt=(now-lastTime)/1000.0;
-                    fps.setText(String.format(Locale.US,"GAME %.1f FPS  |  PRESENT %.1f", (guest-lastGuest)/dt,(host-lastHost)/dt));
+                    double game=(guest-lastGuest)/dt;
+                    fps.setText(String.format(Locale.US,"GAME %.1f FPS  |  PRESENT %.1f  |  %s ms",game,(host-lastHost)/dt,game>0?String.format(Locale.US,"%.1f",1000/game):"—"));
                 } else fps.setText("GAME — FPS  |  PRESENT —");
                 lastGuest=guest;lastHost=host;lastTime=now;
             } catch(UnsatisfiedLinkError e) {
@@ -98,7 +205,7 @@ public final class GameActivity extends SDLActivity {
         }
     };
     private void startFps(){
-        if(fps==null||fpsRunning)return;
+        if(fps==null||fpsRunning||!showFps)return;
         lastGuest=lastHost=-1;lastTime=0;fpsRunning=true;
         fpsHandler.post(sampleFps);
     }
@@ -204,11 +311,15 @@ public final class GameActivity extends SDLActivity {
         touch=new TouchPad(this);
         touch.setOpacity(getSharedPreferences("controls",0).getInt("opacity",45));
         mLayout.addView(touch,new RelativeLayout.LayoutParams(-1,-1));
-        Button toggle=new Button(this);toggle.setText("PAD");toggle.setTextSize(10);
+        showTouch=controlsPrefs().getBoolean("show_touch",true);
+        autoHide=controlsPrefs().getBoolean("auto_hide",true);
+        showFps=controlsPrefs().getBoolean("show_fps_live",getIntent().getBooleanExtra("show_fps",true));
+        inputManager=(InputManager)getSystemService(INPUT_SERVICE);
+        menuButton=new Button(this);menuButton.setText("MENU");menuButton.setTextSize(10);
         RelativeLayout.LayoutParams p=new RelativeLayout.LayoutParams(-2,-2);
         p.addRule(RelativeLayout.CENTER_HORIZONTAL);p.addRule(RelativeLayout.ALIGN_PARENT_TOP);
-        mLayout.addView(toggle,p);
-        if(getIntent().getBooleanExtra("show_fps",true)){
+        mLayout.addView(menuButton,p);
+        {
             fps=new TextView(this);
             fps.setText("GAME — FPS  |  PRESENT —");
             fps.setTextSize(11);
@@ -222,18 +333,22 @@ public final class GameActivity extends SDLActivity {
             fp.bottomMargin=Math.round(8*getResources().getDisplayMetrics().density);
             mLayout.addView(fps,fp);
         }
-        toggle.setOnClickListener(v->{touch.releaseAll();touch.setVisibility(touch.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);});
+        fps.setVisibility(showFps?View.VISIBLE:View.GONE);
+        menuButton.setOnClickListener(v->showSettings());refreshTouchVisibility();
     }
-    @Override protected void onResume(){super.onResume();startFps();turboResumed=true;refreshTurbo();}
+    @Override protected void onResume(){super.onResume();if(inputManager!=null&&!listening){inputManager.registerInputDeviceListener(deviceListener,new Handler(Looper.getMainLooper()));listening=true;}refreshTouchVisibility();startFps();turboResumed=true;refreshTurbo();}
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);refreshTurbo();
     }
     @Override protected void onPause(){
         turboResumed=false;turboHandler.removeCallbacks(checkTurbo);releaseTurbo("pause");
+        if(listening){inputManager.unregisterInputDeviceListener(deviceListener);listening=false;}
         stopFps();if(touch!=null)touch.releaseAll();super.onPause();
     }
     @Override protected void onDestroy(){
         turboResumed=false;turboHandler.removeCallbacks(checkTurbo);releaseTurbo("destroy");
+        if(listening){inputManager.unregisterInputDeviceListener(deviceListener);listening=false;}
+        if(settingsDialog!=null&&settingsDialog.isShowing())settingsDialog.dismiss();
         stopFps();if(touch!=null)touch.releaseAll();super.onDestroy();
     }
 }
