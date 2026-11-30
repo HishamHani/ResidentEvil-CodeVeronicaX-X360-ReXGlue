@@ -236,4 +236,50 @@ for old,new in [
 ("vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipeline_create_info, nullptr,\n                                        &pipelines[i])",
  "vkCreateGraphicsPipelines(device, recvx_rt_cache_, 1, &pipeline_create_info, nullptr,\n                                        &pipelines[i])")]:
     once(p,old,new)
-print("RECVX coherent UMA readback and render-target pipeline cache applied")
+
+# Fence-aware delayed readback: the SDK's resolve path used the alternate slot
+# without proving its transfer had finished. Reuse the existing per-slot
+# submission metadata already used by memexport.
+p="src/graphics/vulkan/command_processor.cpp"
+once(p,"""    readback.sizes[index] = size;
+    return true;
+  };
+
+  bool is_scaled = texture_cache_->IsDrawResolutionScaled();""","""    readback.sizes[index] = size;
+    readback.submission_written[index] = 0;
+    readback.written_size[index] = 0;
+    return true;
+  };
+
+  bool is_scaled = texture_cache_->IsDrawResolutionScaled();""")
+once(p,"""  if (is_scaled) {
+    if (!resolve_downscale_pipeline_ || !resolve_downscale_pipeline_layout_) {""","""  if (readback.submission_written[write_index]) {
+    PushBufferMemoryBarrier(readback.buffers[write_index], 0, VK_WHOLE_SIZE,
+                            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+    SubmitBarriers(true);
+  }
+
+  if (is_scaled) {
+    if (!resolve_downscale_pipeline_ || !resolve_downscale_pipeline_layout_) {""")
+once(p,"""  bool use_delayed_sync =
+      readback_mode == ReadbackResolveMode::kFast || readback_mode == ReadbackResolveMode::kSome;""","""  readback.submission_written[write_index] = GetCurrentSubmission();
+  readback.written_size[write_index] = written_length;
+  bool use_delayed_sync =
+      readback_mode == ReadbackResolveMode::kFast || readback_mode == ReadbackResolveMode::kSome;""")
+once(p,"""  if (use_delayed_sync && (readback.buffers[read_index] == VK_NULL_HANDLE ||
+                           written_length > readback.sizes[read_index] ||
+                           readback.mapped_data[read_index] == nullptr)) {""","""  if (use_delayed_sync) CheckSubmissionFenceAndDeviceLoss(0);
+  if (use_delayed_sync && (readback.buffers[read_index] == VK_NULL_HANDLE ||
+                           written_length > readback.sizes[read_index] ||
+                           readback.mapped_data[read_index] == nullptr ||
+                           readback.written_size[read_index] != written_length ||
+                           !readback.submission_written[read_index] ||
+                           readback.submission_written[read_index] > submission_completed_)) {""")
+once(p,"""    dfn.vkInvalidateMappedMemoryRanges(device, 1, &readback_memory_range);
+
+    uint8_t* destination = memory_->TranslatePhysical(written_address);""","""    if (dfn.vkInvalidateMappedMemoryRanges(device, 1, &readback_memory_range) != VK_SUCCESS)
+      return false;
+
+    uint8_t* destination = memory_->TranslatePhysical(written_address);""")
+print("RECVX coherent UMA, fence-aware fast readback and render-target pipeline cache applied")
