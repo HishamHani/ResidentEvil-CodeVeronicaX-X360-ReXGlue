@@ -8,6 +8,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
+import android.view.View;
+import android.graphics.Typeface;
 import android.widget.*;
 import java.io.*;
 import java.security.MessageDigest;
@@ -24,15 +26,24 @@ public final class LauncherActivity extends Activity {
     private boolean busy;
     private File game() { return new File(getFilesDir(), "game"); }
 
+    private LinearLayout page(){
+        LinearLayout p=new LinearLayout(this);p.setOrientation(LinearLayout.VERTICAL);p.setPadding(dp(18),dp(16),dp(18),dp(28));return p;
+    }
+    private void heading(LinearLayout p,String label,String detail){
+        TextView h=new TextView(this);h.setText(label);h.setTextSize(24);h.setTypeface(null,Typeface.BOLD);h.setTextColor(0xfff1eee7);p.addView(h);
+        TextView d=new TextView(this);d.setText(detail);d.setTextSize(13);d.setTextColor(0xffa8abb1);d.setPadding(0,dp(4),0,dp(16));p.addView(d);
+    }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(24),dp(32),dp(24),dp(24));
-        column.setBackgroundColor(Color.rgb(25,26,29));
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff101214);
+        TextView brand=new TextView(this);brand.setText("RECVX   /   ANDROID");brand.setTextColor(0xffdfbc72);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
+        LinearLayout home=page(), graphics=page(), performance=page(), controls=page(), diagnostics=page();
+        LinearLayout column=home;
+        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.1.19");
         TextView title = new TextView(this);
-        title.setText("Resident Evil\nCode: Veronica X");
-        title.setTextColor(0xffdfbc72); title.setTextSize(27);
+        title.setText("RESIDENT EVIL\nCODE: Veronica X");
+        title.setTextColor(0xffdfbc72); title.setTextSize(28);title.setTypeface(null,Typeface.BOLD);
+        title.setPadding(dp(20),dp(28),dp(20),dp(28));title.setBackground(RecvxUi.round(this,0xff29272a,16,0xff665638));
         column.addView(title);
         status = new TextView(this);
         status.setTextColor(0xffdddddd); status.setPadding(0,dp(16),0,dp(16));
@@ -65,6 +76,7 @@ public final class LauncherActivity extends Activity {
         local=new Button(this);local.setText("Use imported copy instead");
         local.setOnClickListener(v->{getSharedPreferences("storage",0).edit().remove("direct_path").apply();refresh();});
         column.addView(local);
+        column=graphics;heading(graphics,"Graphics","Driver and device options  •  Next launch");
         TextView driverTitle=new TextView(this);driverTitle.setText("GPU driver (Vulkan)");driverTitle.setTextColor(0xffdfbc72);column.addView(driverTitle);
         driverStatus=new TextView(this);driverStatus.setTextColor(0xffdddddd);column.addView(driverStatus);
         customDriver=new CheckBox(this);customDriver.setText("Use installed custom driver instead of system Qualcomm");
@@ -86,7 +98,8 @@ public final class LauncherActivity extends Activity {
                 startActivityForResult(pick,PICK_DRIVER);
               }).show();
         });column.addView(installDriver);
-        play = new Button(this); play.setText("Start experimental game");
+        play = new Button(this); play.setText("PLAY  •  Resident Evil");
+        column=performance;heading(performance,"Performance","Test one setting at a time  •  Next launch");
         TextView modeLabel=new TextView(this); modeLabel.setText("Performance test mode"); column.addView(modeLabel);
         Spinner mode=new Spinner(this);
         String[] modes={"Standard (optimized CPU)", "Short GPU polling", "Short polling + batched submission",
@@ -120,6 +133,7 @@ public final class LauncherActivity extends Activity {
         CheckBox cache=option(column,"shader_cache","Store and precompile previously seen shaders at startup",true);
         CheckBox nativeCache=option(column,"native_pipeline_cache","Persistent native Vulkan pipeline cache (driver-specific)",true);
         CheckBox uniformCache=option(column,"immutable_uniform_cache","Immutable uniform / descriptor reuse (experimental)",false);
+        CheckBox skipSame=option(column,"skip_same_constants","Skip redundant float / bool constant copies (experimental A/B)",false);
         Spinner preloadWorkers=choice(column,"preload_workers","Startup precompile workers",new String[]{"4 workers (recommended)","2 workers","6 workers","Use gameplay worker count","5 workers"},0);
         CheckBox fifo=option(column,"fifo_present","Prefer FIFO presentation (no immediate/mailbox)",false);
         CheckBox geometry=option(column,"avoid_geometry","Prefer vertex shader expansion / triangle lists (experimental)",false);
@@ -143,7 +157,8 @@ public final class LauncherActivity extends Activity {
             nativeCache.setChecked(true);rtCache.setChecked(true);workers.setSelection(4);
             preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
             sparse.setChecked(false);dense.setChecked(true);resolve.setSelection(1);memexport.setChecked(true);
-            budget.setSelection(0);pageRefresh.setChecked(true);memexportEnabled.setChecked(true);
+            budget.setSelection(0);pageRefresh.setChecked(true);memexportEnabled.setChecked(true);aniso.setSelection(1);
+            uniformCache.setChecked(false);skipSame.setChecked(false);
             Toast.makeText(this,"Reference profile: Fast Readbacks + dense memory. UMA is a separate synchronized test. System/Turnip and max clocks remain your choice.",Toast.LENGTH_LONG).show();
         });
         TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
@@ -161,6 +176,7 @@ public final class LauncherActivity extends Activity {
                 .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
                 .putExtra("native_pipeline_cache",nativeCache.isChecked())
                 .putExtra("immutable_uniform_cache",uniformCache.isChecked())
+                .putExtra("skip_same_constants",skipSame.isChecked())
                 .putExtra("preload_workers",preloadWorkers.getSelectedItemPosition())
                 .putExtra("fifo_present",fifo.isChecked()).putExtra("avoid_geometry",geometry.isChecked())
                 .putExtra("sparse_memory",sparse.isChecked()).putExtra("short_poll",quickPoll.isChecked())
@@ -174,7 +190,8 @@ public final class LauncherActivity extends Activity {
                 .putExtra("driver_dir",customDriver.isChecked()?getSharedPreferences("driver",0).getString("dir",""):"")
                 .putExtra("driver_name",customDriver.isChecked()?getSharedPreferences("driver",0).getString("library",""):""));
         });
-        column.addView(play);
+        home.addView(play,2);
+        column=diagnostics;heading(diagnostics,"Diagnostics","Export a full session for performance comparison");
         Button share=new Button(this); share.setText("Share performance log");
         share.setOnClickListener(v -> {
             File log=new File(getFilesDir(),"logs/recvx.log");
@@ -212,6 +229,7 @@ public final class LauncherActivity extends Activity {
         Button fullLog=new Button(this);fullLog.setText("Share Full Diagnostic Log (ZIP)");
         fullLog.setOnClickListener(v->DiagnosticShare.share(this));
         column.addView(fullLog);
+        column=controls;heading(controls,"Controls","Edit individual buttons in the in-game MENU");
         TextView opacity = new TextView(this); opacity.setText("Touch overlay opacity"); column.addView(opacity);
         SeekBar slider = new SeekBar(this); slider.setMax(80);
         slider.setProgress(getSharedPreferences("controls",0).getInt("opacity",45));
@@ -223,11 +241,23 @@ public final class LauncherActivity extends Activity {
             }
         });
         column.addView(slider);
+        column=home;
         TextView note = new TextView(this);
         note.setText("Experimental build. Select the folder containing Default.xex and BHCV. Only your local files are used. No game files are included in this importer. Full gameplay, audio, controls and performance are unverified.");
         note.setTextColor(0xffbcbcbc); note.setPadding(0,dp(16),0,0); column.addView(note);
-        ScrollView scroll = new ScrollView(this); scroll.addView(column); setContentView(scroll);
-        refresh();
+        LinearLayout[] pages={home,graphics,performance,controls,diagnostics};
+        String[] labels={"Game","Graphics","Performance","Controls","Logs"};
+        LinearLayout nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);nav.setPadding(dp(10),0,dp(10),dp(8));
+        HorizontalScrollView navScroll=new HorizontalScrollView(this);navScroll.setHorizontalScrollBarEnabled(false);navScroll.addView(nav);root.addView(navScroll);
+        FrameLayout content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
+        Button[] tabs=new Button[pages.length];ScrollView[] panels=new ScrollView[pages.length];
+        for(int i=0;i<pages.length;i++){
+            RecvxUi.styleTree(this,pages[i]);
+            ScrollView panel=new ScrollView(this);panel.setFillViewport(true);panel.addView(pages[i]);panels[i]=panel;content.addView(panel,new FrameLayout.LayoutParams(-1,-1));
+            final int selected=i;Button tab=new Button(this);tab.setText(labels[i]);tabs[i]=tab;nav.addView(tab);tab.setOnClickListener(v->{for(int j=0;j<panels.length;j++){panels[j].setVisibility(j==selected?View.VISIBLE:View.GONE);RecvxUi.button(this,tabs[j],j==selected);}});
+        }
+        for(int i=0;i<panels.length;i++){panels[i].setVisibility(i==0?View.VISIBLE:View.GONE);RecvxUi.button(this,tabs[i],i==0);}
+        RecvxUi.button(this,play,true);setContentView(root);refresh();
     }
     private Spinner choice(LinearLayout column,String key,String label,String[] values,int fallback){
         TextView text=new TextView(this);text.setText(label);column.addView(text);
