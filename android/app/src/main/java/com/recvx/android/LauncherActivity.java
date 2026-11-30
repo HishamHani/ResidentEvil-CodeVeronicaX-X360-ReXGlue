@@ -96,6 +96,7 @@ public final class LauncherActivity extends Activity {
         CheckBox async=option(column,"async_shaders","Asynchronous shader compilation (may omit cold draws)",true);
         CheckBox cache=option(column,"shader_cache","Store and precompile previously seen shaders at startup",true);
         CheckBox nativeCache=option(column,"native_pipeline_cache","Persistent native Vulkan pipeline cache (driver-specific)",true);
+        CheckBox uniformCache=option(column,"immutable_uniform_cache","Immutable uniform / descriptor reuse (experimental)",false);
         Spinner preloadWorkers=choice(column,"preload_workers","Startup precompile workers",new String[]{"4 workers (recommended)","2 workers","6 workers","Use gameplay worker count","5 workers"},0);
         CheckBox fifo=option(column,"fifo_present","Prefer FIFO presentation (no immediate/mailbox)",false);
         CheckBox geometry=option(column,"avoid_geometry","Prefer vertex shader expansion / triangle lists (experimental)",false);
@@ -132,6 +133,7 @@ public final class LauncherActivity extends Activity {
                 .putExtra("adaptive_idle",idle.isChecked()).putExtra("gpu_affinity",affinity.isChecked())
                 .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
                 .putExtra("native_pipeline_cache",nativeCache.isChecked())
+                .putExtra("immutable_uniform_cache",uniformCache.isChecked())
                 .putExtra("preload_workers",preloadWorkers.getSelectedItemPosition())
                 .putExtra("fifo_present",fifo.isChecked()).putExtra("avoid_geometry",geometry.isChecked())
                 .putExtra("sparse_memory",sparse.isChecked()).putExtra("short_poll",quickPoll.isChecked())
