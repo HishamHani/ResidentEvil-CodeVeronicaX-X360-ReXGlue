@@ -110,8 +110,8 @@ public final class DiagnosticShare extends ContentProvider {
                             Intent send=new Intent(Intent.ACTION_SEND).setType("application/zip")
                                 .putExtra(Intent.EXTRA_SUBJECT,"RECVX full diagnostics")
                                 .putExtra(Intent.EXTRA_STREAM,uri)
-                                .setClipData(ClipData.newRawUri("RECVX diagnostics",uri))
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            send.setClipData(ClipData.newRawUri("RECVX diagnostics",uri));
                             activity.startActivity(Intent.createChooser(send,"Share RECVX diagnostics"));
                         });
                     }catch(Exception e){
