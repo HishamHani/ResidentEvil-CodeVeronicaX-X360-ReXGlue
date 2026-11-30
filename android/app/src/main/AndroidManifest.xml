@@ -6,6 +6,8 @@
     <application android:label="RECVX Performance" android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:hardwareAccelerated="true"
         android:enableOnBackInvokedCallback="false">
+        <provider android:name=".DiagnosticShare" android:authorities="${applicationId}.diagnostics"
+            android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".LauncherActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
