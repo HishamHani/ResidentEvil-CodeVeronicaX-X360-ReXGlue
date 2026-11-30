@@ -1,7 +1,7 @@
-name: RECVX Android 0.1.14 Diagnostics APK
+name: RECVX Android 0.1.15 Direct Storage APK
 on:
   push:
-    branches: [android-bringup, diagnostics-0114]
+    branches: [android-bringup, storage-direct-0115]
     paths:
       - 'build.sh'
       - 'scripts/**'
@@ -91,7 +91,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-0.1.14-Diagnostics
+          name: RECVX-Android-0.1.15-Direct-Storage
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
