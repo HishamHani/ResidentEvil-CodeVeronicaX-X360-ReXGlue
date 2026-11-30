@@ -182,6 +182,9 @@ public final class LauncherActivity extends Activity {
             }catch(Exception e){Toast.makeText(this,"Cannot read log: "+e.getMessage(),Toast.LENGTH_LONG).show();}
         });
         column.addView(share);
+        Button fullLog=new Button(this);fullLog.setText("Share Full Diagnostic Log (ZIP)");
+        fullLog.setOnClickListener(v->DiagnosticShare.share(this));
+        column.addView(fullLog);
         TextView opacity = new TextView(this); opacity.setText("Touch overlay opacity"); column.addView(opacity);
         SeekBar slider = new SeekBar(this); slider.setMax(80);
         slider.setProgress(getSharedPreferences("controls",0).getInt("opacity",45));
