@@ -5,11 +5,11 @@ android {
     compileSdk 35
     ndkVersion '28.2.13676358'
     defaultConfig {
-        applicationId 'com.recvx.android.perf11'
+        applicationId 'com.recvx.android.perf12'
         minSdk 26
         targetSdk 35
-        versionCode 12
-        versionName '0.1.11-gpu-clock-test'
+        versionCode 13
+        versionName '0.1.12-vulkan-performance'
         ndk { abiFilters 'arm64-v8a' }
     }
     sourceSets {
