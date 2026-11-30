@@ -190,7 +190,7 @@ public final class LauncherActivity extends Activity {
                 .putExtra("driver_dir",customDriver.isChecked()?getSharedPreferences("driver",0).getString("dir",""):"")
                 .putExtra("driver_name",customDriver.isChecked()?getSharedPreferences("driver",0).getString("library",""):""));
         });
-        home.addView(play,2);
+        home.addView(play,4);
         column=diagnostics;heading(diagnostics,"Diagnostics","Export a full session for performance comparison");
         Button share=new Button(this); share.setText("Share performance log");
         share.setOnClickListener(v -> {
