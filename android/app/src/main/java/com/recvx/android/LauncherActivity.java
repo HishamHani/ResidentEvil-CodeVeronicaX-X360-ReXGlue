@@ -49,6 +49,11 @@ public final class LauncherActivity extends Activity {
         customDriver.setChecked(getSharedPreferences("driver",0).getBoolean("enabled",false));
         customDriver.setOnCheckedChangeListener((b,checked)->getSharedPreferences("driver",0).edit().putBoolean("enabled",checked).apply());
         column.addView(customDriver);
+        CheckBox turbo=option(column,"gpu_turbo","Force Max GPU Clocks (experimental)",false);
+        turbo.setEnabled(android.os.Build.VERSION.SDK_INT>=29);
+        TextView turboNote=new TextView(this);
+        turboNote.setText("AdrenoTools max-clock request for system or Turnip driver. Foreground only; releases on focus loss or thermal warning. Higher heat and battery use. Android thermal protection remains active.");
+        turboNote.setTextColor(0xffbcbcbc);column.addView(turboNote);
         installDriver=new Button(this);installDriver.setText("Install Turnip driver ZIP");
         installDriver.setOnClickListener(v->{
             if(busy)return;
@@ -117,6 +122,7 @@ public final class LauncherActivity extends Activity {
                 .putExtra("fast_memexport",memexport.isChecked()).putExtra("depth_float24",depth.isChecked())
                 .putExtra("workers",workers.getSelectedItemPosition()).putExtra("texture_budget",budget.getSelectedItemPosition())
                 .putExtra("anisotropy",aniso.getSelectedItemPosition())
+                .putExtra("gpu_turbo",turbo.isChecked()&&android.os.Build.VERSION.SDK_INT>=29)
                 .putExtra("driver_dir",customDriver.isChecked()?getSharedPreferences("driver",0).getString("dir",""):"")
                 .putExtra("driver_name",customDriver.isChecked()?getSharedPreferences("driver",0).getString("library",""):""));
         });
@@ -143,6 +149,12 @@ public final class LauncherActivity extends Activity {
                 StringBuilder perf=new StringBuilder();
                 for(String line:data.split("\\r?\\n"))if(line.contains("RECVX PERF:"))perf.append(line).append('\n');
                 String report=boot.toString()+(perf.length()>0?perf.toString():data);
+                File clockLog=new File(getFilesDir(),"logs/gpu-clocks.log");
+                if(clockLog.isFile())try(java.io.RandomAccessFile cf=new java.io.RandomAccessFile(clockLog,"r")){
+                    long offset=Math.max(0,cf.length()-8192);cf.seek(offset);
+                    byte[] clockBytes=new byte[(int)(cf.length()-offset)];cf.readFully(clockBytes);
+                    report+="\nGPU clock requests:\n"+new String(clockBytes,java.nio.charset.StandardCharsets.UTF_8);
+                }catch(java.io.IOException ignored){}
                 Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT,"RECVX performance").putExtra(Intent.EXTRA_TEXT,report);
                 startActivity(Intent.createChooser(send,"Share RECVX log"));
