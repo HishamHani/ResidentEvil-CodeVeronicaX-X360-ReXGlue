@@ -149,6 +149,7 @@ public final class GameActivity extends SDLActivity {
             "--async_shader_compilation="+getIntent().getBooleanExtra("async_shaders",true),
             "--store_shaders="+getIntent().getBooleanExtra("shader_cache",true),
             "--recvx_native_pipeline_cache="+getIntent().getBooleanExtra("native_pipeline_cache",true),
+            "--recvx_immutable_uniform_cache="+getIntent().getBooleanExtra("immutable_uniform_cache",false),
             "--recvx_precompile_workers="+(getIntent().getIntExtra("preload_workers",0)==1?2:
                 getIntent().getIntExtra("preload_workers",0)==2?6:getIntent().getIntExtra("preload_workers",0)==3?0:getIntent().getIntExtra("preload_workers",0)==4?5:4),
             "--vulkan_allow_present_mode_immediate="+(!getIntent().getBooleanExtra("fifo_present",false)),
