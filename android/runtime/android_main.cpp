@@ -13,7 +13,58 @@
 #include <vector>
 #include <algorithm>
 #include <utility>
+#include <mutex>
+#include <dlfcn.h>
+#include <jni.h>
 #include "touch_gamepad.h"
+
+namespace {
+// The pinned libadrenotools function returns void. It does not report whether
+// KGSL accepted the request. Do not claim a locked hardware clock.
+std::mutex turbo_mutex;
+bool turbo_game_live = false;
+bool turbo_requested = false;
+using SetTurbo = void (*)(bool);
+SetTurbo turbo_function = nullptr;
+void* turbo_library = nullptr;
+int SetTurboLocked(bool enable) {
+    if (!enable) {
+        if (turbo_requested && turbo_function) {
+            turbo_function(false);
+            turbo_requested = false;
+            return 1;
+        }
+        return 0;
+    }
+    if (!turbo_game_live) return 0;
+    if (turbo_requested) return 1;
+    if (!turbo_library) turbo_library = dlopen("libadrenotools.so", RTLD_NOW | RTLD_LOCAL);
+    if (!turbo_library) return -1;
+    if (!turbo_function)
+        turbo_function = reinterpret_cast<SetTurbo>(dlsym(turbo_library, "adrenotools_set_turbo"));
+    if (!turbo_function) return -1;
+    turbo_function(true);
+    turbo_requested = true;
+    return 1;
+}
+struct GpuTurboSession {
+    GpuTurboSession() {
+        std::lock_guard<std::mutex> lock(turbo_mutex);
+        turbo_game_live = true;
+    }
+    ~GpuTurboSession() {
+        std::lock_guard<std::mutex> lock(turbo_mutex);
+        SetTurboLocked(false);
+        turbo_game_live = false;
+    }
+};
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_recvx_android_GameActivity_nativeSetGpuTurbo(JNIEnv*, jclass, jboolean enable) {
+    std::lock_guard<std::mutex> lock(turbo_mutex);
+    return SetTurboLocked(enable == JNI_TRUE);
+}
 
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
     const char* internal = SDL_GetAndroidInternalStoragePath();
@@ -26,6 +77,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     std::error_code ec;
     std::filesystem::create_directories(root / "logs", ec);
     if (ec) return EXIT_FAILURE;
+    GpuTurboSession turbo_session;
 
     // The launcher will import the complete user-owned game into files/game.
     // Explicit --game_data_root overrides the default for developer tests.
