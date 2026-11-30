@@ -295,7 +295,7 @@ print("RECVX coherent UMA, fence-aware fast readback and render-target pipeline 
 # Save an initial cache after startup and a sparse checkpoint on the same
 # GPU command thread. Do not block on a GPU fence or touch in-flight resources.
 p="src/graphics/vulkan/render_target_cache.cpp"
-once(p,"  InitializeCommon();\\n  return true;\\n}", """  InitializeCommon();
+once(p,"  InitializeCommon();\n  return true;\n}", """  InitializeCommon();
   RecvXSaveRenderCache();
   return true;
 }""")
