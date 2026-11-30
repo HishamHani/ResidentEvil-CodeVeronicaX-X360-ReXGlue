@@ -5,11 +5,11 @@ android {
     compileSdk 35
     ndkVersion '28.2.13676358'
     defaultConfig {
-        applicationId 'com.recvx.android.perf19'
+        applicationId 'com.recvx.android.perf20'
         minSdk 26
         targetSdk 35
-        versionCode 20
-        versionName '0.1.19-performance-ui'
+        versionCode 21
+        versionName '0.1.20-runtime-overhaul'
         ndk { abiFilters 'arm64-v8a' }
     }
     sourceSets {
