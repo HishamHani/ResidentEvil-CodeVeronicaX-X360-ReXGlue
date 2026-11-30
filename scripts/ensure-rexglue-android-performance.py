@@ -75,6 +75,9 @@ once(p,'''  SCOPE_profile_cpu_f("gpu");
     REXGPU_INFO("RECVX PERF: constant_checks/frame={:.1f} unchanged_constant_writes/frame={:.1f} constant_reuse={}",
                 double(recvx_stats.constant_checks) / swaps,
                 double(recvx_stats.constant_unchanged) / swaps, REXCVAR_GET(recvx_reuse_constants));
+    REXGPU_INFO("RECVX PERF: constant_copy_words_avoided/frame={:.1f} skip_same_constants={}",
+                double(recvx_stats.constant_copy_words_avoided) / swaps,
+                REXCVAR_GET(recvx_skip_same_constants));
     REXGPU_INFO("RECVX PERF: texture_set_checks/frame={:.1f} texture_set_hits/frame={:.1f} descriptor_updates/frame={:.1f} bindings_wall_ms/frame={:.2f} texture_reuse={} texture_rebinds_avoided/frame={:.1f}",
                 double(recvx_stats.texture_set_checks) / swaps, double(recvx_stats.texture_set_hits) / swaps,
                 double(recvx_stats.descriptor_update_calls) / swaps, recvx_stats.binding_ms / swaps,
@@ -137,6 +140,9 @@ REXCVAR_DEFINE_BOOL(recvx_reuse_texture_sets, false, "GPU/Vulkan",
 REXCVAR_DEFINE_BOOL(recvx_reuse_constants, false, "GPU/Vulkan",
                     "Preserve constant buffer validity when register data is unchanged")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(recvx_skip_same_constants, false, "GPU/Vulkan",
+                    "Skip identical bulk float/bool constant copies; opt-in experiment")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(recvx_direct_fence_status, false, "GPU/Vulkan",
                     "Use nonblocking fence status query for Android submission reclamation")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -172,6 +178,7 @@ struct RecvXStats {
   double finalize_ms = 0;
   double page_refresh_ms = 0;
   uint64_t constant_checks = 0;
+  uint64_t constant_copy_words_avoided = 0;
   uint64_t constant_unchanged = 0;
   uint64_t texture_set_checks = 0;
   uint64_t texture_set_hits = 0;
@@ -556,7 +563,14 @@ once(p, """    memory::copy_and_swap(register_file_->values + start_index, base,
     if (frame_open_) {
       uint32_t first_float_constant""",
     """    const bool unchanged_range = frame_open_ && range_unchanged();
-    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+#if REX_PLATFORM_ANDROID
+    if (unchanged_range && REXCVAR_GET(recvx_skip_same_constants)) {
+      recvx_stats.constant_copy_words_avoided += num_registers;
+    } else
+#endif
+    {
+      memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+    }
     if (frame_open_ && !unchanged_range) {
       uint32_t first_float_constant""")
 once(p, """    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
@@ -564,7 +578,14 @@ once(p, """    memory::copy_and_swap(register_file_->values + start_index, base,
         ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferBoolLoop);
     return;""",
     """    const bool unchanged_range = range_unchanged();
-    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+#if REX_PLATFORM_ANDROID
+    if (unchanged_range && REXCVAR_GET(recvx_skip_same_constants)) {
+      recvx_stats.constant_copy_words_avoided += num_registers;
+    } else
+#endif
+    {
+      memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+    }
     if (!unchanged_range) {
       current_constant_buffers_up_to_date_ &=
           ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferBoolLoop);
