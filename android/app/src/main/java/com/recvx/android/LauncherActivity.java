@@ -14,13 +14,13 @@ import java.security.MessageDigest;
 import java.util.Locale;
 
 public final class LauncherActivity extends Activity {
-    private static final int PICK = 10, PICK_DRIVER = 11;
+    private static final int PICK = 10, PICK_DRIVER = 11, PICK_DIRECT = 12;
     private TextView driverStatus;
     private CheckBox customDriver;
     private Button installDriver;
     private static final String EXPECTED = "c552c6995462a5cefdd52c07bebd28fff4481164b19a445c636d7b54736f3c70";
     private TextView status;
-    private Button play, choose;
+    private Button play, choose, direct, local;
     private boolean busy;
     private File game() { return new File(getFilesDir(), "game"); }
 
@@ -43,6 +43,28 @@ public final class LauncherActivity extends Activity {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK);
         });
         column.addView(choose);
+        direct=new Button(this);direct.setText("Use existing game folder (no copy)");
+        direct.setOnClickListener(v->{
+            if(busy)return;
+            if(android.os.Build.VERSION.SDK_INT<30){
+                Toast.makeText(this,"Direct mode requires Android 11 or newer; use Import.",Toast.LENGTH_LONG).show();return;
+            }
+            if(!android.os.Environment.isExternalStorageManager()){
+                new android.app.AlertDialog.Builder(this).setTitle("Optional direct folder access")
+                    .setMessage("Android requires broad All files access for the native engine to open existing game files by path. This is optional: Import works without it. If granted, select your game folder again here. Access can be revoked in Settings.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Open Android settings",(dialog,which)->{
+                        try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:"+getPackageName())));}
+                        catch(Exception e){Toast.makeText(this,"Permission settings unavailable; use Import.",Toast.LENGTH_LONG).show();}
+                    }).show();
+                return;
+            }
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_DIRECT);
+        });
+        column.addView(direct);
+        local=new Button(this);local.setText("Use imported copy instead");
+        local.setOnClickListener(v->{getSharedPreferences("storage",0).edit().remove("direct_path").apply();refresh();});
+        column.addView(local);
         TextView driverTitle=new TextView(this);driverTitle.setText("GPU driver (Vulkan)");driverTitle.setTextColor(0xffdfbc72);column.addView(driverTitle);
         driverStatus=new TextView(this);driverStatus.setTextColor(0xffdddddd);column.addView(driverStatus);
         customDriver=new CheckBox(this);customDriver.setText("Use installed custom driver instead of system Qualcomm");
@@ -125,10 +147,14 @@ public final class LauncherActivity extends Activity {
         });
         TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
         play.setOnClickListener(v -> {
+            File external=directGame();
+            if(!getSharedPreferences("storage",0).getString("direct_path","").isEmpty()&&external==null){
+                refresh();return;
+            }
             int selected=mode.getSelectedItemPosition();
             getSharedPreferences("perf",0).edit().putInt("mode",selected).putBoolean("show_fps",showFps.isChecked())
                 .putBoolean("profile_draws",profileDraws.isChecked()).apply();
-            startActivity(new Intent(this,GameActivity.class).putExtra("perf_mode",selected).putExtra("show_fps",showFps.isChecked())
+            startActivity(new Intent(this,GameActivity.class).putExtra("direct_game_path",external==null?"":external.getAbsolutePath()).putExtra("perf_mode",selected).putExtra("show_fps",showFps.isChecked())
                 .putExtra("profile_draws",profileDraws.isChecked()).putExtra("adpf",adpf.isChecked())
                 .putExtra("adaptive_idle",idle.isChecked()).putExtra("gpu_affinity",affinity.isChecked())
                 .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
@@ -222,10 +248,21 @@ public final class LauncherActivity extends Activity {
         column.addView(box);return box;
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private File directGame(){
+        String path=getSharedPreferences("storage",0).getString("direct_path","");
+        if(path.isEmpty()||android.os.Build.VERSION.SDK_INT<30||!android.os.Environment.isExternalStorageManager())return null;
+        File folder=new File(path);
+        if(!new File(folder,"Default.xex").isFile()||!new File(folder,"BHCV").isDirectory())return null;
+        return folder;
+    }
+    @Override protected void onResume(){super.onResume();if(play!=null&&driverStatus!=null)refresh();}
     private void refresh() {
         boolean ready = new File(game(),"Default.xex").isFile() && new File(game(),"BHCV").isDirectory()
             && new File(game(),".recvx-verified").isFile();
-        play.setEnabled(!busy && ready); choose.setEnabled(!busy);
+        File external=directGame();
+        boolean wantsDirect=!getSharedPreferences("storage",0).getString("direct_path","").isEmpty();
+        play.setEnabled(!busy && (wantsDirect?external!=null:ready)); choose.setEnabled(!busy);
+        direct.setEnabled(!busy&&android.os.Build.VERSION.SDK_INT>=30);local.setEnabled(!busy&&wantsDirect);
         String dir=getSharedPreferences("driver",0).getString("dir","");
         String library=getSharedPreferences("driver",0).getString("library","");
         boolean installed=!dir.isEmpty()&&!library.isEmpty()&&new File(dir,library).isFile();
@@ -233,7 +270,7 @@ public final class LauncherActivity extends Activity {
         if(!installed)customDriver.setChecked(false);
         installDriver.setEnabled(!busy);
         driverStatus.setText(installed?"Installed: "+getSharedPreferences("driver",0).getString("name",library)+" (restart to change)":"System Qualcomm / Android Vulkan driver");
-        if(!busy) status.setText(ready ? "Game folder imported. Ready for boot test." : "Import your own extracted Xbox 360 game folder.");
+        if(!busy)status.setText(wantsDirect?(external!=null?"Direct game folder ready. No copy required.":"Direct folder unavailable. Restore access or choose Import."):(ready?"Game folder imported. Ready for boot test.":"Select your extracted game folder (direct or import)."));
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
@@ -253,6 +290,35 @@ public final class LauncherActivity extends Activity {
                 runOnUiThread(()->{busy=false;customDriver.setChecked(getSharedPreferences("driver",0).getBoolean("enabled",false));refresh();
                     Toast.makeText(this,text,Toast.LENGTH_LONG).show();});
             },"driver-import").start();
+            return;
+        }
+        if(request==PICK_DIRECT){
+            if(result!=RESULT_OK||data==null||data.getData()==null||busy)return;
+            Uri tree=data.getData();
+            busy=true;refresh();status.setText("Verifying existing game folder…");
+            new Thread(()->{
+                String message;
+                try{
+                    if(android.os.Build.VERSION.SDK_INT<30||!android.os.Environment.isExternalStorageManager())
+                        throw new IOException("Direct access not granted");
+                    if(!"com.android.externalstorage.documents".equals(tree.getAuthority()))
+                        throw new IOException("Choose a folder in internal shared storage, not a cloud provider");
+                    String id=DocumentsContract.getTreeDocumentId(tree);
+                    if(!id.startsWith("primary:"))throw new IOException("Direct mode currently supports internal shared storage only");
+                    File root=android.os.Environment.getExternalStorageDirectory().getCanonicalFile();
+                    File folder=new File(root,id.substring("primary:".length())).getCanonicalFile();
+                    if(!folder.getPath().startsWith(root.getPath()+File.separator))
+                        throw new IOException("Select a game subfolder");
+                    File xex=new File(folder,"Default.xex");
+                    if(!xex.isFile()||!new File(folder,"BHCV").isDirectory()||!EXPECTED.equals(hash(xex)))
+                        throw new IOException("Wrong game folder or unsupported Default.xex");
+                    if(!getSharedPreferences("storage",0).edit().putString("direct_path",folder.getPath()).commit())
+                        throw new IOException("Cannot save game folder");
+                    message="Direct folder verified. Game files were not copied.";
+                }catch(Exception e){message="Direct access failed: "+e.getMessage();}
+                final String text=message;
+                runOnUiThread(()->{busy=false;refresh();status.setText(text);});
+            },"game-direct-verify").start();
             return;
         }
         if(request!=PICK || result!=RESULT_OK || data==null || data.getData()==null || busy)return;
@@ -277,7 +343,9 @@ public final class LauncherActivity extends Activity {
                     if(backup.exists())backup.renameTo(game());
                     throw new IOException("Cannot activate imported folder");
                 }
-                delete(backup); message="Game imported and XEX hash verified.";
+                delete(backup);
+                getSharedPreferences("storage",0).edit().remove("direct_path").apply();
+                message="Game imported and XEX hash verified.";
             }catch(Exception e){
                 delete(temp); message="Import failed: "+e.getMessage();
             }
