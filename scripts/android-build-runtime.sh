@@ -18,6 +18,7 @@ if [[ "${1:-}" == "--with-game" ]]; then
   python3 scripts/ensure-rexglue-android-shader-cache.py "$sdk"
   python3 scripts/ensure-rexglue-android-uma.py "$sdk"
   python3 scripts/ensure-rexglue-android-descriptors.py "$sdk"
+  python3 scripts/ensure-rexglue-android-dynamic-ubo.py "$sdk"
 fi
 tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 mkdir -p "$out"
