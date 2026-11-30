@@ -60,12 +60,12 @@ public final class GameActivity extends SDLActivity {
     private void startEditor(){
         if(touch==null||editorBar!=null)return;
         touch.setEditing(true);refreshTouchVisibility();
-        editorBar=new LinearLayout(this);editorBar.setGravity(Gravity.CENTER);editorBar.setBackgroundColor(0xe5262626);
+        editorBar=new LinearLayout(this);editorBar.setGravity(Gravity.CENTER);editorBar.setBackground(RecvxUi.round(this,0xe5262626,14,0xff665638));
         editorSelection=new TextView(this);editorSelection.setTextColor(0xfff3d18a);editorSelection.setPadding(dp(8),0,dp(8),0);
         editorBar.addView(editorSelection);
         Button smaller=new Button(this);smaller.setText("−");editorBar.addView(smaller);
         Button bigger=new Button(this);bigger.setText("+");editorBar.addView(bigger);
-        Button done=new Button(this);done.setText("Done");editorBar.addView(done);
+        Button done=new Button(this);done.setText("Done");editorBar.addView(done);RecvxUi.button(this,smaller,false);RecvxUi.button(this,bigger,false);RecvxUi.button(this,done,true);
         Runnable update=()->editorSelection.setText(touch.selectedLabel()+"  "+touch.selectedScale()+"%");
         touch.setSelectionChanged(update);update.run();
         smaller.setOnClickListener(v->{touch.setSelectedScale(touch.selectedScale()-5);update.run();});
@@ -111,6 +111,7 @@ public final class GameActivity extends SDLActivity {
         if(Build.VERSION.SDK_INT>=29)check(box,"Request GPU turbo (thermal protection remains active)",turboRequested,(b,v)->{turboRequested=v;logTurbo("live_setting requested="+v);refreshTurbo();});
         Button export=new Button(this);export.setText("Export diagnostics");box.addView(export);export.setOnClickListener(v->{settingsDialog.dismiss();DiagnosticShare.share(this);});
         TextView note=new TextView(this);note.setText("Vulkan driver, shader workers and memory settings require relaunch. Frame generation is not implemented.");box.addView(note);
+        RecvxUi.styleTree(this,box);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(box);
         settingsDialog=new AlertDialog.Builder(this).setTitle("RECVX — Settings").setView(scroll).setPositiveButton("Close",null).create();
         settingsDialog.setOnDismissListener(d->{touch.releaseAll();refreshTouchVisibility();});
@@ -242,6 +243,7 @@ public final class GameActivity extends SDLActivity {
             "--recvx_direct_fence_status="+directFence,
             "--recvx_dedup_index_bind="+reuse,
             "--recvx_reuse_constants="+constantReuse,
+            "--recvx_skip_same_constants="+getIntent().getBooleanExtra("skip_same_constants",false),
             "--recvx_reuse_texture_sets="+textureReuse,
             "--vulkan_dynamic_rendering="+(mode!=16),
             "--recvx_profile_draws="+getIntent().getBooleanExtra("profile_draws",false),
@@ -315,7 +317,7 @@ public final class GameActivity extends SDLActivity {
         autoHide=controlsPrefs().getBoolean("auto_hide",true);
         showFps=controlsPrefs().getBoolean("show_fps_live",getIntent().getBooleanExtra("show_fps",true));
         inputManager=(InputManager)getSystemService(INPUT_SERVICE);
-        menuButton=new Button(this);menuButton.setText("MENU");menuButton.setTextSize(10);
+        menuButton=new Button(this);menuButton.setText("MENU");RecvxUi.button(this,menuButton,false);menuButton.setTextSize(11);
         RelativeLayout.LayoutParams p=new RelativeLayout.LayoutParams(-2,-2);
         p.addRule(RelativeLayout.CENTER_HORIZONTAL);p.addRule(RelativeLayout.ALIGN_PARENT_TOP);
         mLayout.addView(menuButton,p);
@@ -324,7 +326,7 @@ public final class GameActivity extends SDLActivity {
             fps.setText("GAME — FPS  |  PRESENT —");
             fps.setTextSize(11);
             fps.setTextColor(0xfff3d18a);
-            fps.setBackgroundColor(0xb0202020);
+            fps.setBackground(RecvxUi.round(this,0xb0202020,8,0x99665638));
             fps.setPadding(12,5,12,5);
             fps.setClickable(false);fps.setFocusable(false);
             RelativeLayout.LayoutParams fp=new RelativeLayout.LayoutParams(-2,-2);
