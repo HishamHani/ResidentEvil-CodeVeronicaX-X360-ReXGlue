@@ -164,6 +164,7 @@ public final class GameActivity extends SDLActivity {
             "--texture_cache_memory_limit_soft="+soft,
             "--texture_cache_memory_limit_hard="+hard,
             "--anisotropic_override="+(aniso==1?-1:aniso==2?0:3),
+            "--recvx-direct-game="+(getIntent().getStringExtra("direct_game_path")==null?"":getIntent().getStringExtra("direct_game_path")),
             "--recvx-driver-dir="+getIntent().getStringExtra("driver_dir"),
             "--recvx-driver-name="+getIntent().getStringExtra("driver_name"),
             "--recvx-driver-hooks="+getApplicationInfo().nativeLibraryDir,
@@ -183,6 +184,9 @@ public final class GameActivity extends SDLActivity {
         catch(Exception ignored){}
         data.append("Requested GPU turbo: ").append(getIntent().getBooleanExtra("gpu_turbo",false)).append('\n');
         for(String arg:args){
+            if(arg.startsWith("--recvx-direct-game=")){
+                data.append("Direct game folder: ").append(arg.length()>"--recvx-direct-game=".length()).append('\n');continue;
+            }
             if(arg.startsWith("--recvx-driver-dir=")||arg.startsWith("--recvx-driver-hooks="))continue;
             data.append(arg).append('\n');
         }
