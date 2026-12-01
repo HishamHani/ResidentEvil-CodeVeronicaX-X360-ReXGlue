@@ -108,5 +108,5 @@ for stage,reg in [("vertex","000"),("pixel","256")]:
     once(p,old,new)
     tail=f"""      current_constant_buffers_up_to_date_ |= UINT32_C(1)
                                               << SpirvShaderTranslator::kConstantBufferFloat{stage.capitalize()};"""
-    once(p,tail,"      }\n"+tail)
+    once(p,tail,"      }  // RECVX float packing fallback\n"+tail)
 print("RECVX ARM64 CPU constant fast path applied")
