@@ -1,7 +1,7 @@
-name: RECVX Android 0.2.2 Native GPU APK
+name: RECVX Android 0.2.2 UI Update 1 APK
 on:
   push:
-    branches: [native-gpu-0202]
+    branches: [native-gpu-0202-ui]
     paths:
       - 'build.sh'
       - 'scripts/**'
@@ -91,7 +91,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-0.2.2-Native-GPU
+          name: RECVX-Android-0.2.2-UI1
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
