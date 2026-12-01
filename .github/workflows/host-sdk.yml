@@ -1,4 +1,4 @@
-name: RECVX Android 0.2.2 Manual APK Build
+name: RECVX Android 0.2.2 UI1 Manual APK Build
 on:
   workflow_dispatch:
 permissions:
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: native-gpu-0202
+          ref: native-gpu-0202-ui
       - name: Confirm no proprietary input
         run: |
           test ! -f game/Default.xex
@@ -86,7 +86,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-0.2.2-Native-GPU
+          name: RECVX-Android-0.2.2-UI1
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
