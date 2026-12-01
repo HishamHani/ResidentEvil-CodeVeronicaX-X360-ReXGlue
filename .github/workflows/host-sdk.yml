@@ -25,7 +25,7 @@ jobs:
           test ! -f game/Default.xex
           bash -n build.sh
           bash -n scripts/android-build-runtime.sh
-          python3 -m py_compile scripts/ensure-rexglue-android-performance.py scripts/ensure-rexglue-android-driver.py scripts/ensure-rexglue-android-shader-cache.py scripts/ensure-rexglue-android-uma.py scripts/ensure-rexglue-android-descriptors.py scripts/ensure-rexglue-android-dynamic-ubo.py scripts/ensure-rexglue-android-cpu-fastpath.py scripts/ensure-rexglue-android-native-overhaul.py
+          python3 -m py_compile scripts/ensure-rexglue-android-performance.py scripts/ensure-rexglue-android-driver.py scripts/ensure-rexglue-android-shader-cache.py scripts/ensure-rexglue-android-uma.py scripts/ensure-rexglue-android-descriptors.py scripts/ensure-rexglue-android-dynamic-ubo.py scripts/ensure-rexglue-android-cpu-fastpath.py scripts/ensure-rexglue-android-native-overhaul.py scripts/ensure-rexglue-android-gpu-timestamps.py
           bash -n scripts/android-build-adrenotools.sh
       - uses: actions/setup-java@v4
         with:
