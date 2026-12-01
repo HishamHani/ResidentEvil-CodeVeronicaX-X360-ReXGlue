@@ -244,6 +244,8 @@ public final class GameActivity extends SDLActivity {
             "--recvx_dedup_index_bind="+reuse,
             "--recvx_reuse_constants="+constantReuse,
             "--recvx_skip_same_constants="+getIntent().getBooleanExtra("skip_same_constants",false),
+            "--recvx_async_submit_worker="+getIntent().getBooleanExtra("async_submit_worker",false),
+            "--recvx_direct_upload="+getIntent().getBooleanExtra("direct_upload",false),
             "--recvx_cpu_constant_fastpath="+getIntent().getBooleanExtra("cpu_constant_fastpath",false),
             "--recvx_dynamic_ubo="+getIntent().getBooleanExtra("dynamic_ubo",true),
             "--recvx_disable_desktop_toasts="+getIntent().getBooleanExtra("disable_desktop_toasts",true),
