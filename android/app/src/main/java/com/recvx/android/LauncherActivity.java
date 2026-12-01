@@ -39,7 +39,7 @@ public final class LauncherActivity extends Activity {
         TextView brand=new TextView(this);brand.setText("RECVX   /   ANDROID");brand.setTextColor(0xffdfbc72);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
         LinearLayout home=page(), graphics=page(), performance=page(), controls=page(), diagnostics=page();
         LinearLayout column=home;
-        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.2.2 • Native GPU");
+        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.2.2 • UI Update 1");
         TextView title = new TextView(this);
         title.setText("RESIDENT EVIL\nCODE: Veronica X");
         title.setTextColor(0xffdfbc72); title.setTextSize(28);title.setTypeface(null,Typeface.BOLD);
@@ -219,43 +219,14 @@ public final class LauncherActivity extends Activity {
                 .putExtra("driver_name",customDriver.isChecked()?getSharedPreferences("driver",0).getString("library",""):""));
         });
         home.addView(play,4);
-        column=diagnostics;heading(diagnostics,"Diagnostics","Export a full session for performance comparison");
-        Button share=new Button(this); share.setText("Share performance log");
+        column=diagnostics;heading(diagnostics,"Diagnostics","Copy performance text or save full ZIP directly to Downloads");
+        Button share=new Button(this); share.setText("Copy performance log");
         share.setOnClickListener(v -> {
-            File log=new File(getFilesDir(),"logs/recvx.log");
-            if(!log.isFile()){Toast.makeText(this,"No game log yet",Toast.LENGTH_SHORT).show();return;}
-            try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(log,"r")){
-                // Preserve the boot driver and precompile records even when a long
-                // session moves them outside the tail of the log.
-                int headSize=(int)Math.min(f.length(),256*1024);
-                byte[] head=new byte[headSize]; f.readFully(head);
-                StringBuilder boot=new StringBuilder();
-                for(String line:new String(head,java.nio.charset.StandardCharsets.UTF_8).split("\\r?\\n")){
-                    if(line.contains("RECVX PERF:")&&(line.contains("driverName:")||line.contains("Vulkan device")||
-                       line.contains("custom Vulkan loader")||line.contains("startup_precompile")||
-                       line.contains("native_pipeline_cache")||line.contains("render_pipeline_cache")||line.contains("dense_host_memory")||line.contains("ADPF")||line.contains("mobile_affinity")))
-                        boot.append(line).append('\n');
-                }
-                long start=Math.max(0,f.length()-96*1024);
-                f.seek(start); byte[] bytes=new byte[(int)(f.length()-start)];f.readFully(bytes);
-                String data=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
-                StringBuilder perf=new StringBuilder();
-                for(String line:data.split("\\r?\\n"))if(line.contains("RECVX PERF:"))perf.append(line).append('\n');
-                String report=boot.toString()+(perf.length()>0?perf.toString():data);
-                File clockLog=new File(getFilesDir(),"logs/gpu-clocks.log");
-                if(clockLog.isFile())try(java.io.RandomAccessFile cf=new java.io.RandomAccessFile(clockLog,"r")){
-                    long offset=Math.max(0,cf.length()-8192);cf.seek(offset);
-                    byte[] clockBytes=new byte[(int)(cf.length()-offset)];cf.readFully(clockBytes);
-                    report+="\nGPU clock requests:\n"+new String(clockBytes,java.nio.charset.StandardCharsets.UTF_8);
-                }catch(java.io.IOException ignored){}
-                Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT,"RECVX performance").putExtra(Intent.EXTRA_TEXT,report);
-                startActivity(Intent.createChooser(send,"Share RECVX log"));
-            }catch(Exception e){Toast.makeText(this,"Cannot read log: "+e.getMessage(),Toast.LENGTH_LONG).show();}
+            DiagnosticShare.copyPerformance(this);
         });
         column.addView(share);
-        Button fullLog=new Button(this);fullLog.setText("Share Full Diagnostic Log (ZIP)");
-        fullLog.setOnClickListener(v->DiagnosticShare.share(this));
+        Button fullLog=new Button(this);fullLog.setText("Save Full Diagnostics (ZIP)");
+        fullLog.setOnClickListener(v->DiagnosticShare.saveToDownloads(this));
         column.addView(fullLog);
         column=controls;heading(controls,"Controls","Edit individual buttons in the in-game MENU");
         TextView opacity = new TextView(this); opacity.setText("Touch overlay opacity"); column.addView(opacity);
@@ -330,6 +301,10 @@ public final class LauncherActivity extends Activity {
         installDriver.setEnabled(!busy);
         driverStatus.setText(installed?"Installed: "+getSharedPreferences("driver",0).getString("name",library)+" (restart to change)":"System Qualcomm / Android Vulkan driver");
         if(!busy)status.setText(wantsDirect?(external!=null?"Direct game folder ready. No copy required.":"Direct folder unavailable. Restore access or choose Import."):(ready?"Game folder imported. Ready for boot test.":"Select your extracted game folder (direct or import)."));
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(request,permissions,grants);
+        DiagnosticShare.onPermissionResult(this,request,grants);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
