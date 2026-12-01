@@ -113,7 +113,7 @@ public final class LauncherActivity extends Activity {
             "Texture + constant reuse (recommended)", "Texture + constant reuse + 1024 draws",
             "Mobile Native (1300 draws)", "Mobile Native (no forced splits)",
             "Mobile Native (1024 draws)", "Mobile Native (4096 draws)",
-            "Native 4096 + texture / constant reuse (new test)"};
+            "Native + texture / constant reuse (recommended)"};
         mode.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, modes));
         mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",25))));
         column.addView(mode);
@@ -130,7 +130,7 @@ public final class LauncherActivity extends Activity {
         CheckBox adpf=option(column,"adpf","Android performance hint (native ADPF, Android 13+)",true);
         CheckBox idle=option(column,"adaptive_idle","Adaptive GPU command idle wait",true);
         CheckBox affinity=option(column,"gpu_affinity","Prefer fast CPU cluster for GPU command thread (experimental)",false);
-        CheckBox prime=option(column,"gpu_prime_core","Pin GPU command thread to fastest core (A/B test)",false);
+        CheckBox prime=option(column,"gpu_prime_core","Pin GPU command thread to fastest core (A/B test)",true);
         CheckBox async=option(column,"async_shaders","Asynchronous shader compilation (may omit cold draws)",true);
         CheckBox cache=option(column,"shader_cache","Store and precompile previously seen shaders at startup",true);
         CheckBox nativeCache=option(column,"native_pipeline_cache","Persistent native Vulkan pipeline cache (driver-specific)",true);
@@ -151,7 +151,7 @@ public final class LauncherActivity extends Activity {
         CheckBox splitRecord=option(column,"record_split_2048","2048-draw split for parallel A/B test",true);
         CheckBox submitWorker=option(column,"async_submit_worker","Async midframe queue submission (experimental)",false);
         CheckBox directUpload=option(column,"direct_upload","Direct coherent upload (guarded, may use 512 MB dense buffer)",false);
-        CheckBox cpuFast=option(column,"cpu_constant_fastpath","ARM64 CPU constant fast path (NEON + float packing)",false);
+        CheckBox cpuFast=option(column,"cpu_constant_fastpath","ARM64 CPU constant fast path (NEON + float packing)",true);
         CheckBox skipSame=option(column,"skip_same_constants","Skip redundant float / bool constant copies (experimental A/B)",false);
         Spinner preloadWorkers=choice(column,"preload_workers","Startup precompile workers",new String[]{"4 workers (recommended)","2 workers","6 workers","Use gameplay worker count","5 workers"},0);
         CheckBox fifo=option(column,"fifo_present","Prefer FIFO presentation (no immediate/mailbox)",false);
@@ -170,6 +170,28 @@ public final class LauncherActivity extends Activity {
         Spinner workers=choice(column,"workers","Pipeline worker count",new String[]{"Preset default","Automatic","2 workers","4 workers","5 workers"},0);
         Spinner budget=choice(column,"texture_budget","Texture cache budget (soft / hard)",new String[]{"384 / 768 MB (default)","512 / 1024 MB","768 / 1536 MB"},0);
         Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (4x eligible textures)","Original guest filtering (no override)","Disable anisotropy (lower quality)"},0);
+        Button recommended=new Button(this);recommended.setText("Restore recommended 0.3.0 profile");
+        column.addView(recommended);
+        recommended.setOnClickListener(v->{
+            mode.setSelection(25);
+            parallelRecord.setChecked(true);splitRecord.setChecked(true);
+            nativeRenderer.setChecked(true);material.setChecked(true);dynamicUbo.setChecked(true);
+            prime.setChecked(true);cpuFast.setChecked(true);affinity.setChecked(false);
+            submitWorker.setChecked(false);spirvOpt.setChecked(false);
+            directUpload.setChecked(false);dense.setChecked(false);resolve.setSelection(0);
+            nativeVerify.setChecked(false);materialVerify.setChecked(false);
+            profileDraws.setChecked(false);gpuTimestamps.setChecked(false);threadProfile.setChecked(false);
+            pm4Bulk.setChecked(false);primitiveFast.setChecked(false);rtFast.setChecked(false);
+            resolveLegacy.setChecked(false);uniformCache.setChecked(false);skipSame.setChecked(false);
+            adpf.setChecked(true);idle.setChecked(true);async.setChecked(true);cache.setChecked(true);
+            nativeCache.setChecked(true);rtCache.setChecked(true);disableToasts.setChecked(true);
+            workers.setSelection(0);preloadWorkers.setSelection(0);
+            fifo.setChecked(false);geometry.setChecked(false);sparse.setChecked(true);
+            quickPoll.setChecked(false);memexport.setChecked(true);memexportEnabled.setChecked(true);
+            pageRefresh.setChecked(true);depth.setChecked(false);budget.setSelection(0);aniso.setSelection(0);
+            getSharedPreferences("perf",0).edit().putInt("mode",25).putBoolean("profile_draws",false).apply();
+            Toast.makeText(this,"Recommended 0.3.0 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
+        });
         reference.setOnClickListener(v->{
             mode.setSelection(21);adpf.setChecked(true);idle.setChecked(true);
             affinity.setChecked(false);prime.setChecked(false);async.setChecked(true);cache.setChecked(true);
@@ -177,10 +199,10 @@ public final class LauncherActivity extends Activity {
             preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
             sparse.setChecked(false);dense.setChecked(true);resolve.setSelection(1);memexport.setChecked(true);
             budget.setSelection(0);pageRefresh.setChecked(true);memexportEnabled.setChecked(true);aniso.setSelection(1);
-            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);parallelRecord.setChecked(true);splitRecord.setChecked(true);pm4Bulk.setChecked(false);primitiveFast.setChecked(false);rtFast.setChecked(false);resolveLegacy.setChecked(false);spirvOpt.setChecked(false);threadProfile.setChecked(false);nativeRenderer.setChecked(true);nativeVerify.setChecked(false);material.setChecked(true);materialVerify.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
+            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);parallelRecord.setChecked(false);splitRecord.setChecked(false);pm4Bulk.setChecked(false);primitiveFast.setChecked(false);rtFast.setChecked(false);resolveLegacy.setChecked(false);spirvOpt.setChecked(false);threadProfile.setChecked(false);nativeRenderer.setChecked(true);nativeVerify.setChecked(false);material.setChecked(true);materialVerify.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
             Toast.makeText(this,"Reference profile: Fast Readbacks + dense memory. UMA is a separate synchronized test. System/Turnip and max clocks remain your choice.",Toast.LENGTH_LONG).show();
         });
-        TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
+        TextView info=new TextView(this); info.setText("Recommended: Mode 25 with independent 2048-draw split and parallel recording. Disable the split override to use the selected mode threshold. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
         play.setOnClickListener(v -> {
             File external=directGame();
             if(!getSharedPreferences("storage",0).getString("direct_path","").isEmpty()&&external==null){
