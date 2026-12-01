@@ -244,6 +244,8 @@ public final class GameActivity extends SDLActivity {
             "--recvx_dedup_index_bind="+reuse,
             "--recvx_reuse_constants="+constantReuse,
             "--recvx_skip_same_constants="+getIntent().getBooleanExtra("skip_same_constants",false),
+            "--recvx_native_material="+getIntent().getBooleanExtra("native_material",true),
+            "--recvx_native_material_verify="+getIntent().getBooleanExtra("native_material_verify",false),
             "--recvx_native_renderer="+getIntent().getBooleanExtra("native_renderer",true),
             "--recvx_native_renderer_verify="+getIntent().getBooleanExtra("native_renderer_verify",false),
             "--recvx_gpu_timestamps="+getIntent().getBooleanExtra("gpu_timestamps",false),
