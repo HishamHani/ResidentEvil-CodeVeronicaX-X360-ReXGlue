@@ -1,4 +1,4 @@
-name: RECVX Android 0.2.2 UI1 Manual APK Build
+name: RECVX Android 0.3.0 Mobile Renderer Manual APK Build
 on:
   workflow_dispatch:
 permissions:
@@ -14,13 +14,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: native-gpu-0202-ui
+          ref: mobile-renderer-0300
       - name: Confirm no proprietary input
         run: |
           test ! -f game/Default.xex
           bash -n build.sh
           bash -n scripts/android-build-runtime.sh
-          python3 -m py_compile scripts/ensure-rexglue-android-performance.py scripts/ensure-rexglue-android-driver.py scripts/ensure-rexglue-android-shader-cache.py scripts/ensure-rexglue-android-uma.py scripts/ensure-rexglue-android-descriptors.py scripts/ensure-rexglue-android-dynamic-ubo.py scripts/ensure-rexglue-android-cpu-fastpath.py scripts/ensure-rexglue-android-native-overhaul.py scripts/ensure-rexglue-android-gpu-timestamps.py scripts/ensure-rexglue-android-native-renderer.py scripts/ensure-rexglue-android-native-material.py scripts/ensure-rexglue-android-native-gpu.py
+          python3 -m py_compile scripts/ensure-rexglue-android-performance.py scripts/ensure-rexglue-android-driver.py scripts/ensure-rexglue-android-shader-cache.py scripts/ensure-rexglue-android-uma.py scripts/ensure-rexglue-android-descriptors.py scripts/ensure-rexglue-android-dynamic-ubo.py scripts/ensure-rexglue-android-cpu-fastpath.py scripts/ensure-rexglue-android-native-overhaul.py scripts/ensure-rexglue-android-gpu-timestamps.py scripts/ensure-rexglue-android-native-renderer.py scripts/ensure-rexglue-android-native-material.py scripts/ensure-rexglue-android-native-gpu.py scripts/ensure-rexglue-android-parallel-record.py
           bash -n scripts/android-build-adrenotools.sh
       - uses: actions/setup-java@v4
         with:
@@ -86,7 +86,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-0.2.2-UI1
+          name: RECVX-Android-0.3.0-Mobile-Renderer
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
