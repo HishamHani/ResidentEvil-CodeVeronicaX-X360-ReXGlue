@@ -158,9 +158,6 @@ once(p,"void VulkanTextureCache::EndFrame() {","""void VulkanTextureCache::EndFr
 # invalidation flag. The Vulkan override still performs layout / residency work.
 # No dirty texture checks, uploads or barriers are skipped.
 p="src/graphics/pipeline/texture/cache.cpp"
-# Use local declaration of the existing CVar accessor, not a new definition.
-# A separate base switch permits exact comparison; default false outside app.
-once(p,"void TextureCache::RequestTextures(uint32_t used_texture_mask) {","""void TextureCache::RequestTextures(uint32_t used_texture_mask) {""")
 # Keep this optimization unconditional for the truly empty case: only the
 # optional zero-valued profiling counters and unused vectors are bypassed.
 once(p,"  // Update the texture keys and the textures.\n  uint32_t bindings_changed = 0;","""#if REX_PLATFORM_ANDROID
