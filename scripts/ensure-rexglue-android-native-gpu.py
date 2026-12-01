@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Phase 3: guarded CPU fastpaths, optional shader optimization and thread diagnostics.
+No render scale, guest timing, shader precision overrides or draw skipping.
+"""
+from pathlib import Path
+import sys
+sdk=Path(sys.argv[1])
+def once(rel,old,new):
+    p=sdk/rel
+    s=p.read_text()
+    if new in s: return
+    if s.count(old)!=1: raise SystemExit(f"Unexpected native GPU anchor: {rel}: {old!r}")
+    p.write_text(s.replace(old,new,1))
+
+# PM4: only known constant banks with no scratch/MMIO side effects.
+p="src/graphics/command_processor.cpp"
+once(p,'REXCVAR_DEFINE_BOOL(vsync, true,','''REXCVAR_DEFINE_BOOL(recvx_pm4_bulk, false, "GPU",
+                    "Use existing bulk constant writer for contiguous PM4 type-0 packets")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(vsync, true,''')
+once(p,"  uint32_t write_one_reg = (packet >> 15) & 0x1;\n  for (uint32_t m = 0; m < count; m++) {","""  uint32_t write_one_reg = (packet >> 15) & 0x1;
+#if REX_PLATFORM_ANDROID
+  if (REXCVAR_GET(recvx_pm4_bulk) && !write_one_reg && count >= 4) {
+    const uint32_t end = base_index + count - 1;
+    if ((base_index >= XE_GPU_REG_SHADER_CONSTANT_000_X &&
+         end <= XE_GPU_REG_SHADER_CONSTANT_511_W) ||
+        (base_index >= XE_GPU_REG_SHADER_CONSTANT_BOOL_000_031 &&
+         end <= XE_GPU_REG_SHADER_CONSTANT_LOOP_31) ||
+        (base_index >= XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0 &&
+         end <= XE_GPU_REG_SHADER_CONSTANT_FETCH_31_5)) {
+      WriteRegisterRangeFromRing(reader, base_index, count);
+      return true;
+    }
+  }
+#endif
+  for (uint32_t m = 0; m < count; m++) {""")
+
+# Primitive fastpath: only normal non-tessellated auto-indexed primitive types.
+# No DMA access, no conversions, same output fields as original implementation.
+p="src/graphics/primitive_processor.cpp"
+once(p,'REXCVAR_DEFINE_BOOL(force_convert_line_loops_to_strips, false,','''REXCVAR_DEFINE_BOOL(recvx_primitive_fast, false, "GPU",
+                    "Specialize ordinary non-tessellated auto-indexed draws")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(force_convert_line_loops_to_strips, false,''')
+once(p,"  Shader::HostVertexShaderType host_vertex_shader_type;\n  if (tessellation_enabled) {","""#if REX_PLATFORM_ANDROID
+  if (REXCVAR_GET(recvx_primitive_fast) && !tessellation_enabled &&
+      vgt_draw_initiator.source_select == xenos::SourceSelect::kAutoIndex &&
+      (guest_primitive_type == xenos::PrimitiveType::kLineList ||
+       guest_primitive_type == xenos::PrimitiveType::kLineStrip ||
+       guest_primitive_type == xenos::PrimitiveType::kTriangleList ||
+       guest_primitive_type == xenos::PrimitiveType::kTriangleStrip)) {
+    result_out.guest_primitive_type = guest_primitive_type;
+    result_out.host_primitive_type = guest_primitive_type;
+    result_out.host_vertex_shader_type = Shader::HostVertexShaderType::kVertex;
+    result_out.tessellation_mode = tessellation_mode;
+    result_out.guest_draw_vertex_count = vgt_draw_initiator.num_indices;
+    result_out.host_draw_vertex_count = vgt_draw_initiator.num_indices;
+    result_out.line_loop_closing_index = 0;
+    result_out.index_buffer_type = ProcessedIndexBufferType::kNone;
+    result_out.guest_index_base = 0;
+    result_out.host_index_format = xenos::IndexFormat::kInt16;
+    result_out.host_shader_index_endian = xenos::Endian::kNone;
+    result_out.host_primitive_reset_enabled = false;
+    result_out.host_index_buffer_handle = SIZE_MAX;
+    return true;
+  }
+#endif
+  Shader::HostVertexShaderType host_vertex_shader_type;
+  if (tessellation_enabled) {""")
+
+# Host RT: avoid scanning empty transfer lists, but preserve the original
+# base ownership update, framebuffer selection and layout transitions.
+p="src/graphics/vulkan/render_target_cache.cpp"
+once(p,"#include <algorithm>","#include <algorithm>\n#include <chrono>")
+once(p,"namespace rex::graphics::vulkan {","""REXCVAR_DEFINE_BOOL(recvx_native_rt_fast, false, "GPU/Vulkan",
+                    "Skip empty host render-target transfer passes")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(recvx_resolve_legacy_dump, false, "GPU/Vulkan",
+                    "Bypass redundant placeholder direct-resolve preflight")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace rex::graphics::vulkan {""")
+once(p,"        if (REXCVAR_GET(direct_host_resolve)) {","""        // The pinned SDK's direct path ultimately calls DumpRenderTargets
+        // anyway; no source-image direct shader exists. Avoid duplicate
+        // preflight and pipeline lookup when this optimization is requested.
+        if (REXCVAR_GET(direct_host_resolve) && !REXCVAR_GET(recvx_resolve_legacy_dump)) {""")
+once(p,"      PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,\n                                       depth_and_color_render_targets, last_update_transfers());","""      bool recvx_transfer_needed = true;
+#if REX_PLATFORM_ANDROID
+      if (REXCVAR_GET(recvx_native_rt_fast)) {
+        recvx_transfer_needed = false;
+        const auto* transfers = last_update_transfers();
+        for (uint32_t i = 0; i < 1 + xenos::kMaxColorRenderTargets; ++i) {
+          if (!transfers[i].empty()) {
+            recvx_transfer_needed = true;
+            break;
+          }
+        }
+        static thread_local uint64_t skipped = 0, full = 0;
+        static thread_local auto last_log = std::chrono::steady_clock::now();
+        if (recvx_transfer_needed) ++full; else ++skipped;
+        if (((skipped + full) & 1023) == 0) {
+          const auto now = std::chrono::steady_clock::now();
+          if (now - last_log >= std::chrono::seconds(5)) {
+            REXGPU_INFO("RECVX PERF: native_rt_empty_transfer_skips={} native_rt_full_transfers={}", skipped, full);
+            skipped = full = 0;
+            last_log = now;
+          }
+        }
+      }
+#endif
+      if (recvx_transfer_needed)
+        PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
+                                         depth_and_color_render_targets, last_update_transfers());""")
+
+# Optional SPIRV-Tools. No fast-math, precision reduction, descriptor remapping,
+# or aggressive DCE. The optimizer validates input/output; on failure keep
+# original SPIR-V. If dependency unavailable build original shader path.
+p="src/graphics/CMakeLists.txt"
+once(p,"if(REXGLUE_USE_VULKAN)\n    target_link_libraries(rexgpu-xenos PRIVATE","""if(ANDROID AND REXGLUE_USE_VULKAN AND TARGET SPIRV-Tools-opt)
+    target_link_libraries(rexgpu-xenos PRIVATE SPIRV-Tools-opt)
+    target_compile_definitions(rexgpu-xenos PRIVATE RECVX_HAVE_SPIRV_OPT=1)
+endif()
+
+if(REXGLUE_USE_VULKAN)
+    target_link_libraries(rexgpu-xenos PRIVATE""")
+p="src/graphics/vulkan/shader.cpp"
+once(p,"#include <cstdint>","""#include <cstdint>
+#include <vector>
+#include <rex/cvar.h>
+#if defined(RECVX_HAVE_SPIRV_OPT)
+#include <spirv-tools/optimizer.hpp>
+#endif
+
+REXCVAR_DEFINE_BOOL(recvx_spirv_opt, false, "GPU/Vulkan",
+                    "Optional conservative SPIR-V optimization with validation")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);""")
+once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->device(),","""#if defined(RECVX_HAVE_SPIRV_OPT)
+  std::vector<uint32_t> optimized;
+  if (REXCVAR_GET(recvx_spirv_opt) && shader_module_create_info.codeSize >= 20 &&
+      shader_module_create_info.codeSize % sizeof(uint32_t) == 0) {
+    const uint32_t version = shader_module_create_info.pCode[1];
+    const spv_target_env env = version <= 0x00010000 ? SPV_ENV_VULKAN_1_0 :
+        version <= 0x00010300 ? SPV_ENV_VULKAN_1_1 :
+        version <= 0x00010400 ? SPV_ENV_VULKAN_1_1_SPIRV_1_4 : SPV_ENV_VULKAN_1_2;
+    spvtools::Optimizer optimizer(env);
+    optimizer.RegisterPass(spvtools::CreateRemoveDuplicatesPass());
+    optimizer.RegisterPass(spvtools::CreateDeadBranchElimPass());
+    optimizer.RegisterPass(spvtools::CreateSimplificationPass());
+    spvtools::OptimizerOptions options;
+    options.set_run_validator(true);
+    options.set_preserve_bindings(true);
+    if (version <= 0x00010500 &&
+        optimizer.Run(shader_module_create_info.pCode,
+                      shader_module_create_info.codeSize / sizeof(uint32_t), &optimized, options) &&
+        !optimized.empty()) {
+      auto original = shader_module_create_info.codeSize;
+      shader_module_create_info.codeSize = optimized.size() * sizeof(uint32_t);
+      shader_module_create_info.pCode = optimized.data();
+      if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->device(),
+            &shader_module_create_info, nullptr, &shader_module_) == VK_SUCCESS) {
+        REXGPU_INFO("RECVX PERF: spirv_opt_bytes_before={} after={}", original,
+                    shader_module_create_info.codeSize);
+        return shader_module_;
+      }
+      shader_module_ = VK_NULL_HANDLE;
+      shader_module_create_info.codeSize = translated_binary().size();
+      shader_module_create_info.pCode = reinterpret_cast<const uint32_t*>(translated_binary().data());
+    }
+    REXGPU_INFO("RECVX PERF: spirv_opt_fallback=true");
+  }
+#else
+  if (REXCVAR_GET(recvx_spirv_opt)) {
+    static const bool logged = [] {
+      REXGPU_INFO("RECVX PERF: spirv_opt_available=false");
+      return true;
+    }();
+    (void)logged;
+  }
+#endif
+  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->device(),""")
+
+# Thread-level CPU deltas, sampled only in diagnostic mode. This identifies
+# active host threads, not automatically which are recompiled guest routines.
+p="src/graphics/vulkan/command_processor.cpp"
+once(p,"#include <algorithm>","""#include <algorithm>
+#if REX_PLATFORM_ANDROID
+#include <dirent.h>
+#include <unistd.h>
+#include <fstream>
+#include <sstream>
+#include <map>
+#include <string>
+#endif""")
+once(p,'REXCVAR_DEFINE_BOOL(recvx_gpu_timestamps, false, "GPU/Vulkan",','''REXCVAR_DEFINE_BOOL(recvx_thread_profile, false, "GPU/Vulkan",
+                    "Sample process thread CPU time in the diagnostic window")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(recvx_gpu_timestamps, false, "GPU/Vulkan",''')
+once(p,"    recvx_stats = {};","""#if REX_PLATFORM_ANDROID
+    if (REXCVAR_GET(recvx_thread_profile)) {
+      struct RecvXThreadSample { uint64_t ticks; uint64_t started; std::string name; };
+      static thread_local std::map<int, RecvXThreadSample> previous;
+      std::map<int, RecvXThreadSample> current;
+      std::vector<std::pair<uint64_t, int>> deltas;
+      if (DIR* tasks = opendir("/proc/self/task")) {
+        while (dirent* task = readdir(tasks)) {
+          char* end = nullptr;
+          const long id = std::strtol(task->d_name, &end, 10);
+          if (id <= 0 || !end || *end || id > INT32_MAX) continue;
+          std::ifstream file(std::string("/proc/self/task/") + task->d_name + "/stat");
+          std::string line;
+          if (!std::getline(file, line)) continue;
+          const auto open = line.find('('), close = line.rfind(')');
+          if (open == std::string::npos || close == std::string::npos || close <= open) continue;
+          std::istringstream fields(line.substr(close + 1));
+          std::string token;
+          uint64_t utime = 0, stime = 0, started = 0;
+          bool valid = true;
+          for (int field = 3; field <= 22; ++field) {
+            if (!(fields >> token)) { valid = false; break; }
+            if (field == 14) utime = std::strtoull(token.c_str(), nullptr, 10);
+            if (field == 15) stime = std::strtoull(token.c_str(), nullptr, 10);
+            if (field == 22) started = std::strtoull(token.c_str(), nullptr, 10);
+          }
+          if (!valid) continue;
+          auto sample = RecvXThreadSample{utime + stime, started, line.substr(open + 1, close - open - 1)};
+          auto old = previous.find(int(id));
+          if (old != previous.end() && old->second.started == started && sample.ticks >= old->second.ticks)
+            deltas.emplace_back(sample.ticks - old->second.ticks, int(id));
+          current.emplace(int(id), std::move(sample));
+        }
+        closedir(tasks);
+      }
+      const long hz = sysconf(_SC_CLK_TCK);
+      std::sort(deltas.rbegin(), deltas.rend());
+      if (hz > 0) {
+        for (size_t i = 0; i < std::min<size_t>(deltas.size(), 8); ++i) {
+          auto [ticks, tid] = deltas[i];
+          REXGPU_INFO("RECVX PERF: thread_profile tid={} name={} cpu_ms_window={:.2f}",
+                      tid, current.at(tid).name, 1000.0 * double(ticks) / double(hz));
+        }
+      }
+      previous.swap(current);
+    }
+#endif
+    recvx_stats = {};""")
+print("RECVX phase 3 guarded optimizations applied")
