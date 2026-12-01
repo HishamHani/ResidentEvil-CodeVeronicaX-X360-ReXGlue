@@ -228,6 +228,7 @@ public final class GameActivity extends SDLActivity {
         boolean deferred=mode==2||balanced||mode==9;
         boolean directFence=balanced||mode==8;
         int split=mode==21?1300:(mode==14||mode==22)?0:(mode==18||mode==20||mode==23)?1024:(mode==12||mobile)?4096:mode==11?256:mode==3?128:mode==4?512:(balanced||mode==9?1024:0);
+        if(getIntent().getBooleanExtra("record_split_2048",true))split=2048;
         int shaderWorkers=mode==15?4:(balanced||mode==7?2:-1);
         int workers=getIntent().getIntExtra("workers",0);
         if(workers==1)shaderWorkers=-1;else if(workers==2)shaderWorkers=2;else if(workers==3)shaderWorkers=4;else if(workers==4)shaderWorkers=5;
@@ -245,11 +246,11 @@ public final class GameActivity extends SDLActivity {
             "--recvx_dedup_index_bind="+reuse,
             "--recvx_reuse_constants="+constantReuse,
             "--recvx_skip_same_constants="+getIntent().getBooleanExtra("skip_same_constants",false),
-            "--recvx_pm4_bulk="+getIntent().getBooleanExtra("pm4_bulk",true),
-            "--recvx_primitive_fast="+getIntent().getBooleanExtra("primitive_fast",true),
-            "--recvx_native_rt_fast="+getIntent().getBooleanExtra("native_rt_fast",true),
+            "--recvx_pm4_bulk="+getIntent().getBooleanExtra("pm4_bulk",false),
+            "--recvx_primitive_fast="+getIntent().getBooleanExtra("primitive_fast",false),
+            "--recvx_native_rt_fast="+getIntent().getBooleanExtra("native_rt_fast",false),
             "--recvx_resolve_profile="+getIntent().getBooleanExtra("profile_draws",false),
-            "--recvx_resolve_legacy_dump="+getIntent().getBooleanExtra("resolve_legacy_dump",true),
+            "--recvx_resolve_legacy_dump="+getIntent().getBooleanExtra("resolve_legacy_dump",false),
             "--recvx_spirv_opt="+getIntent().getBooleanExtra("spirv_opt",false),
             "--recvx_thread_profile="+getIntent().getBooleanExtra("thread_profile",false),
             "--recvx_native_material="+getIntent().getBooleanExtra("native_material",true),
@@ -257,6 +258,7 @@ public final class GameActivity extends SDLActivity {
             "--recvx_native_renderer="+getIntent().getBooleanExtra("native_renderer",true),
             "--recvx_native_renderer_verify="+getIntent().getBooleanExtra("native_renderer_verify",false),
             "--recvx_gpu_timestamps="+getIntent().getBooleanExtra("gpu_timestamps",false),
+            "--recvx_async_record="+getIntent().getBooleanExtra("async_record",true),
             "--recvx_async_submit_worker="+getIntent().getBooleanExtra("async_submit_worker",false),
             "--recvx_direct_upload="+getIntent().getBooleanExtra("direct_upload",false),
             "--recvx_cpu_constant_fastpath="+getIntent().getBooleanExtra("cpu_constant_fastpath",false),
