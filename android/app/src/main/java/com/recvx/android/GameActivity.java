@@ -244,7 +244,7 @@ public final class GameActivity extends SDLActivity {
             "--recvx_dedup_index_bind="+reuse,
             "--recvx_reuse_constants="+constantReuse,
             "--recvx_skip_same_constants="+getIntent().getBooleanExtra("skip_same_constants",false),
-            "--recvx_cpu_constant_fastpath="+getIntent().getBooleanExtra("cpu_constant_fastpath",true),
+            "--recvx_cpu_constant_fastpath="+getIntent().getBooleanExtra("cpu_constant_fastpath",false),
             "--recvx_dynamic_ubo="+getIntent().getBooleanExtra("dynamic_ubo",true),
             "--recvx_disable_desktop_toasts="+getIntent().getBooleanExtra("disable_desktop_toasts",true),
             "--recvx_reuse_texture_sets="+textureReuse,
@@ -282,7 +282,8 @@ public final class GameActivity extends SDLActivity {
             "--recvx-driver-hooks="+getApplicationInfo().nativeLibraryDir,
             "--recvx-mobile-hint="+getIntent().getBooleanExtra("adpf",true),
             "--recvx-mobile-idle="+getIntent().getBooleanExtra("adaptive_idle",true),
-            "--recvx-mobile-affinity="+getIntent().getBooleanExtra("gpu_affinity",true)};
+            "--recvx-mobile-affinity="+getIntent().getBooleanExtra("gpu_affinity",false),
+            "--recvx-mobile-prime="+getIntent().getBooleanExtra("gpu_prime_core",false)};
         writeSessionSettings(args);
         return args;
     }
