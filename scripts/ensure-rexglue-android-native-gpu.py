@@ -75,6 +75,9 @@ once(p,"#include <algorithm>","#include <algorithm>\n#include <chrono>")
 once(p,"namespace rex::graphics::vulkan {","""REXCVAR_DEFINE_BOOL(recvx_native_rt_fast, false, "GPU/Vulkan",
                     "Skip empty host render-target transfer passes")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(recvx_resolve_profile, false, "GPU/Vulkan",
+                    "Report resolve requests and requested destination extent bytes")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(recvx_resolve_legacy_dump, false, "GPU/Vulkan",
                     "Bypass redundant placeholder direct-resolve preflight")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -111,6 +114,29 @@ once(p,"      PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets
       if (recvx_transfer_needed)
         PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
                                          depth_and_color_render_targets, last_update_transfers());""")
+
+once(p,"  // Nothing to copy/clear.\n  if (!resolve_info.coordinate_info.width_div_8 || !resolve_info.height_div_8) {","""#if REX_PLATFORM_ANDROID
+  if (REXCVAR_GET(recvx_resolve_profile)) {
+    static thread_local uint64_t requests = 0, bytes = 0, clears = 0, empty = 0;
+    static thread_local auto last = std::chrono::steady_clock::now();
+    ++requests;
+    bytes += resolve_info.copy_dest_extent_length;
+    if (resolve_info.IsClearingDepth() || resolve_info.IsClearingColor()) ++clears;
+    if (!resolve_info.coordinate_info.width_div_8 || !resolve_info.height_div_8) ++empty;
+    if ((requests & 63) == 0) {
+      const auto now = std::chrono::steady_clock::now();
+      if (now - last >= std::chrono::seconds(5)) {
+        REXGPU_INFO("RECVX PERF: resolve_requests={} resolve_requested_extent_bytes={} resolve_clear_requests={} resolve_empty_requests={} window_ms={:.1f}",
+          requests, bytes, clears, empty,
+          std::chrono::duration<double, std::milli>(now - last).count());
+        requests = bytes = clears = empty = 0;
+        last = now;
+      }
+    }
+  }
+#endif
+  // Nothing to copy/clear.
+  if (!resolve_info.coordinate_info.width_div_8 || !resolve_info.height_div_8) {""")
 
 # Build the SDK-pinned SPIRV-Tools submodule for Android only.
 p="thirdparty/CMakeLists.txt"
