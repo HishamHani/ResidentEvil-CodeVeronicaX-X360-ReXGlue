@@ -1,0 +1,8 @@
+# 0.2.2 UI Update 1
+Only Android UI and diagnostic export changes, no native renderer, runtime, performance flags, or game data changes.
+- GameActivity requests sensor landscape before SDL initialization and overrides later activity orientation requests. Manifest already declares sensorLandscape; game category is explicit.
+- One-time migration enables touch controls, disables automatic hiding with physical controllers, restores 45% opacity only if previous opacity was zero. Layout and scale retained. Subsequent user settings are respected.
+- Launcher and in-game menu: Copy performance log copies the existing bounded boot/tail performance report and GPU clock log to Android clipboard, marked sensitive to avoid preview where supported.
+- Save Full Diagnostics (ZIP) saves the existing log snapshot to public Download/RECVX-diagnostics-<UUID>.zip directly, no share chooser. MediaStore Downloads with pending publication on API 29+, legacy storage permission on API 26–28 only. Background export closes ZIP before publication and removes incomplete outputs on handled errors. No game files or saves included; user-initiated local save only.
+- Same application ID, versionCode 27. In-place upgrade requires matching signing certificate; do not uninstall if certificate mismatch until data is backed up.
+- Source inspection verified both callers, manifest, callbacks and workflow ref. No APK build or device test confirmed. Test orientation with rotation lock, visibility and manual hide, copy/paste, opening ZIP from Downloads on device, permission denial on old Android. This does not fix Disc Read Error or SPIR-V fallback.
