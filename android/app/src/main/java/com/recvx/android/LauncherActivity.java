@@ -39,7 +39,7 @@ public final class LauncherActivity extends Activity {
         TextView brand=new TextView(this);brand.setText("RECVX   /   ANDROID");brand.setTextColor(0xffdfbc72);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
         LinearLayout home=page(), graphics=page(), performance=page(), controls=page(), diagnostics=page();
         LinearLayout column=home;
-        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.1.22");
+        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.2.0 • Native Renderer Preview");
         TextView title = new TextView(this);
         title.setText("RESIDENT EVIL\nCODE: Veronica X");
         title.setTextColor(0xffdfbc72); title.setTextSize(28);title.setTypeface(null,Typeface.BOLD);
@@ -135,6 +135,8 @@ public final class LauncherActivity extends Activity {
         CheckBox cache=option(column,"shader_cache","Store and precompile previously seen shaders at startup",true);
         CheckBox nativeCache=option(column,"native_pipeline_cache","Persistent native Vulkan pipeline cache (driver-specific)",true);
         CheckBox uniformCache=option(column,"immutable_uniform_cache","Immutable uniform / descriptor reuse (experimental)",false);
+        CheckBox nativeRenderer=option(column,"native_renderer","Specialized renderer: exact pipeline dispatch (preview)",true);
+        CheckBox nativeVerify=option(column,"native_renderer_verify","Verify native pipeline state against original (diagnostic)",false);
         CheckBox dynamicUbo=option(column,"dynamic_ubo","Dynamic uniform descriptors (new fast path)",true);
         CheckBox disableToasts=option(column,"disable_desktop_toasts","Suppress desktop achievement popups (reduce repeated presentation)",true);
         CheckBox submitWorker=option(column,"async_submit_worker","Async midframe queue submission (experimental)",false);
@@ -165,7 +167,7 @@ public final class LauncherActivity extends Activity {
             preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
             sparse.setChecked(false);dense.setChecked(true);resolve.setSelection(1);memexport.setChecked(true);
             budget.setSelection(0);pageRefresh.setChecked(true);memexportEnabled.setChecked(true);aniso.setSelection(1);
-            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
+            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);nativeRenderer.setChecked(true);nativeVerify.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
             Toast.makeText(this,"Reference profile: Fast Readbacks + dense memory. UMA is a separate synchronized test. System/Turnip and max clocks remain your choice.",Toast.LENGTH_LONG).show();
         });
         TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
@@ -187,6 +189,7 @@ public final class LauncherActivity extends Activity {
                 .putExtra("async_submit_worker",submitWorker.isChecked())
                 .putExtra("direct_upload",directUpload.isChecked())
                 .putExtra("cpu_constant_fastpath",cpuFast.isChecked())
+                .putExtra("native_renderer",nativeRenderer.isChecked()).putExtra("native_renderer_verify",nativeVerify.isChecked())
                 .putExtra("dynamic_ubo",dynamicUbo.isChecked())
                 .putExtra("disable_desktop_toasts",disableToasts.isChecked())
                 .putExtra("skip_same_constants",skipSame.isChecked())
