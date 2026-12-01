@@ -1,7 +1,7 @@
-name: RECVX Android 0.2.0 Native Renderer Preview APK
+name: RECVX Android 0.2.1 Native Material APK
 on:
   push:
-    branches: [native-renderer-0200]
+    branches: [native-material-0201]
     paths:
       - 'build.sh'
       - 'scripts/**'
@@ -25,7 +25,7 @@ jobs:
           test ! -f game/Default.xex
           bash -n build.sh
           bash -n scripts/android-build-runtime.sh
-          python3 -m py_compile scripts/ensure-rexglue-android-performance.py scripts/ensure-rexglue-android-driver.py scripts/ensure-rexglue-android-shader-cache.py scripts/ensure-rexglue-android-uma.py scripts/ensure-rexglue-android-descriptors.py scripts/ensure-rexglue-android-dynamic-ubo.py scripts/ensure-rexglue-android-cpu-fastpath.py scripts/ensure-rexglue-android-native-overhaul.py scripts/ensure-rexglue-android-gpu-timestamps.py scripts/ensure-rexglue-android-native-renderer.py
+          python3 -m py_compile scripts/ensure-rexglue-android-performance.py scripts/ensure-rexglue-android-driver.py scripts/ensure-rexglue-android-shader-cache.py scripts/ensure-rexglue-android-uma.py scripts/ensure-rexglue-android-descriptors.py scripts/ensure-rexglue-android-dynamic-ubo.py scripts/ensure-rexglue-android-cpu-fastpath.py scripts/ensure-rexglue-android-native-overhaul.py scripts/ensure-rexglue-android-gpu-timestamps.py scripts/ensure-rexglue-android-native-renderer.py scripts/ensure-rexglue-android-native-material.py
           bash -n scripts/android-build-adrenotools.sh
       - uses: actions/setup-java@v4
         with:
@@ -91,7 +91,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-0.2.0-Native-Renderer-Preview
+          name: RECVX-Android-0.2.1-Native-Material
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
