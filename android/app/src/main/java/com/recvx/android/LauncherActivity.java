@@ -39,7 +39,7 @@ public final class LauncherActivity extends Activity {
         TextView brand=new TextView(this);brand.setText("RECVX   /   ANDROID");brand.setTextColor(0xffdfbc72);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
         LinearLayout home=page(), graphics=page(), performance=page(), controls=page(), diagnostics=page();
         LinearLayout column=home;
-        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.2.2 • UI Update 1");
+        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.3.0 • Mobile Renderer");
         TextView title = new TextView(this);
         title.setText("RESIDENT EVIL\nCODE: Veronica X");
         title.setTextColor(0xffdfbc72); title.setTextSize(28);title.setTypeface(null,Typeface.BOLD);
@@ -135,10 +135,10 @@ public final class LauncherActivity extends Activity {
         CheckBox cache=option(column,"shader_cache","Store and precompile previously seen shaders at startup",true);
         CheckBox nativeCache=option(column,"native_pipeline_cache","Persistent native Vulkan pipeline cache (driver-specific)",true);
         CheckBox uniformCache=option(column,"immutable_uniform_cache","Immutable uniform / descriptor reuse (experimental)",false);
-        CheckBox pm4Bulk=option(column,"pm4_bulk","PM4 contiguous constant packets fastpath",true);
-        CheckBox primitiveFast=option(column,"primitive_fast","Native auto-indexed primitive fastpath",true);
-        CheckBox rtFast=option(column,"native_rt_fast","Skip empty render-target transfers",true);
-        CheckBox resolveLegacy=option(column,"resolve_legacy_dump","Bypass redundant resolve preflight",true);
+        CheckBox pm4Bulk=option(column,"pm4_bulk","PM4 contiguous constant packets fastpath",false);
+        CheckBox primitiveFast=option(column,"primitive_fast","Native auto-indexed primitive fastpath",false);
+        CheckBox rtFast=option(column,"native_rt_fast","Skip empty render-target transfers",false);
+        CheckBox resolveLegacy=option(column,"resolve_legacy_dump","Bypass redundant resolve preflight",false);
         CheckBox spirvOpt=option(column,"spirv_opt","SPIR-V optimization (experimental; validate image)",false);
         CheckBox threadProfile=option(column,"thread_profile","Process thread CPU profiling (diagnostic)",false);
         CheckBox nativeRenderer=option(column,"native_renderer","Specialized renderer: exact pipeline dispatch (preview)",true);
@@ -147,6 +147,8 @@ public final class LauncherActivity extends Activity {
         CheckBox nativeVerify=option(column,"native_renderer_verify","Verify native pipeline state against original (diagnostic)",false);
         CheckBox dynamicUbo=option(column,"dynamic_ubo","Dynamic uniform descriptors (new fast path)",true);
         CheckBox disableToasts=option(column,"disable_desktop_toasts","Suppress desktop achievement popups (reduce repeated presentation)",true);
+        CheckBox parallelRecord=option(column,"async_record","Parallel Vulkan recording + submit (midframe preview)",true);
+        CheckBox splitRecord=option(column,"record_split_2048","2048-draw split for parallel A/B test",true);
         CheckBox submitWorker=option(column,"async_submit_worker","Async midframe queue submission (experimental)",false);
         CheckBox directUpload=option(column,"direct_upload","Direct coherent upload (guarded, may use 512 MB dense buffer)",false);
         CheckBox cpuFast=option(column,"cpu_constant_fastpath","ARM64 CPU constant fast path (NEON + float packing)",false);
@@ -175,7 +177,7 @@ public final class LauncherActivity extends Activity {
             preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
             sparse.setChecked(false);dense.setChecked(true);resolve.setSelection(1);memexport.setChecked(true);
             budget.setSelection(0);pageRefresh.setChecked(true);memexportEnabled.setChecked(true);aniso.setSelection(1);
-            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);pm4Bulk.setChecked(true);primitiveFast.setChecked(true);rtFast.setChecked(true);resolveLegacy.setChecked(true);spirvOpt.setChecked(false);threadProfile.setChecked(false);nativeRenderer.setChecked(true);nativeVerify.setChecked(false);material.setChecked(true);materialVerify.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
+            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);parallelRecord.setChecked(true);splitRecord.setChecked(true);pm4Bulk.setChecked(false);primitiveFast.setChecked(false);rtFast.setChecked(false);resolveLegacy.setChecked(false);spirvOpt.setChecked(false);threadProfile.setChecked(false);nativeRenderer.setChecked(true);nativeVerify.setChecked(false);material.setChecked(true);materialVerify.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
             Toast.makeText(this,"Reference profile: Fast Readbacks + dense memory. UMA is a separate synchronized test. System/Turnip and max clocks remain your choice.",Toast.LENGTH_LONG).show();
         });
         TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
@@ -194,7 +196,8 @@ public final class LauncherActivity extends Activity {
                 .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
                 .putExtra("native_pipeline_cache",nativeCache.isChecked())
                 .putExtra("immutable_uniform_cache",uniformCache.isChecked())
-                .putExtra("async_submit_worker",submitWorker.isChecked())
+                .putExtra("async_record",parallelRecord.isChecked()).putExtra("record_split_2048",splitRecord.isChecked())
+                .putExtra("async_submit_worker",submitWorker.isChecked()&&!parallelRecord.isChecked())
                 .putExtra("direct_upload",directUpload.isChecked())
                 .putExtra("cpu_constant_fastpath",cpuFast.isChecked())
                 .putExtra("native_material",material.isChecked()).putExtra("native_material_verify",materialVerify.isChecked())
