@@ -90,7 +90,8 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     const std::pair<const char*, const char*> mobile_switches[] = {
         {"--recvx-mobile-hint=", "RECVX_MOBILE_HINT"},
         {"--recvx-mobile-idle=", "RECVX_MOBILE_IDLE"},
-        {"--recvx-mobile-affinity=", "RECVX_MOBILE_AFFINITY"}};
+        {"--recvx-mobile-affinity=", "RECVX_MOBILE_AFFINITY"},
+        {"--recvx-mobile-prime=", "RECVX_MOBILE_PRIME"}};
     for (const auto& option : mobile_switches) setenv(option.second, "false", 1);
     std::string driver_dir, driver_name, driver_hooks;
     for (int i = 1; i < argc; ++i) {
@@ -125,9 +126,9 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
         if (!consumed) args.emplace_back(std::move(argument));
     }
     __android_log_print(ANDROID_LOG_INFO, "RECVX",
-        "Mobile settings: ADPF=%s adaptive_idle=%s affinity=%s",
+        "Mobile settings: ADPF=%s adaptive_idle=%s affinity=%s prime=%s",
         std::getenv("RECVX_MOBILE_HINT"), std::getenv("RECVX_MOBILE_IDLE"),
-        std::getenv("RECVX_MOBILE_AFFINITY"));
+        std::getenv("RECVX_MOBILE_AFFINITY"), std::getenv("RECVX_MOBILE_PRIME"));
     unsetenv("RECVX_DRIVER_DIR"); unsetenv("RECVX_DRIVER_NAME"); unsetenv("RECVX_DRIVER_HOOKS");
     // SDL and Java may report different aliases of the same private directory.
     // Compare canonical paths, not strings, and reject paths outside gpu-drivers.
