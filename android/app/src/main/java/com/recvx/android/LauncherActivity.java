@@ -136,6 +136,8 @@ public final class LauncherActivity extends Activity {
         CheckBox uniformCache=option(column,"immutable_uniform_cache","Immutable uniform / descriptor reuse (experimental)",false);
         CheckBox dynamicUbo=option(column,"dynamic_ubo","Dynamic uniform descriptors (new fast path)",true);
         CheckBox disableToasts=option(column,"disable_desktop_toasts","Suppress desktop achievement popups (reduce repeated presentation)",true);
+        CheckBox submitWorker=option(column,"async_submit_worker","Async midframe queue submission (experimental)",false);
+        CheckBox directUpload=option(column,"direct_upload","Direct coherent upload (guarded, may use 512 MB dense buffer)",false);
         CheckBox cpuFast=option(column,"cpu_constant_fastpath","ARM64 CPU constant fast path (NEON + float packing)",false);
         CheckBox skipSame=option(column,"skip_same_constants","Skip redundant float / bool constant copies (experimental A/B)",false);
         Spinner preloadWorkers=choice(column,"preload_workers","Startup precompile workers",new String[]{"4 workers (recommended)","2 workers","6 workers","Use gameplay worker count","5 workers"},0);
@@ -162,7 +164,7 @@ public final class LauncherActivity extends Activity {
             preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
             sparse.setChecked(false);dense.setChecked(true);resolve.setSelection(1);memexport.setChecked(true);
             budget.setSelection(0);pageRefresh.setChecked(true);memexportEnabled.setChecked(true);aniso.setSelection(1);
-            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
+            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
             Toast.makeText(this,"Reference profile: Fast Readbacks + dense memory. UMA is a separate synchronized test. System/Turnip and max clocks remain your choice.",Toast.LENGTH_LONG).show();
         });
         TextView info=new TextView(this); info.setText("1300 draws follows the XenDroid+ setting. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
@@ -180,6 +182,8 @@ public final class LauncherActivity extends Activity {
                 .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
                 .putExtra("native_pipeline_cache",nativeCache.isChecked())
                 .putExtra("immutable_uniform_cache",uniformCache.isChecked())
+                .putExtra("async_submit_worker",submitWorker.isChecked())
+                .putExtra("direct_upload",directUpload.isChecked())
                 .putExtra("cpu_constant_fastpath",cpuFast.isChecked())
                 .putExtra("dynamic_ubo",dynamicUbo.isChecked())
                 .putExtra("disable_desktop_toasts",disableToasts.isChecked())
