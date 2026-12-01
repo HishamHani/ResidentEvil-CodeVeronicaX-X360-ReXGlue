@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ContentProvider;
 import android.content.ContentValues;
-import android.content.Intent;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
@@ -72,54 +71,114 @@ public final class DiagnosticShare extends ContentProvider {
             zip.closeEntry();
         }
     }
-    public static void share(Activity activity){
+    private static final int DOWNLOAD_PERMISSION=7402;
+    public static boolean onPermissionResult(Activity activity,int request,int[] grants){
+        if(request!=DOWNLOAD_PERMISSION)return false;
+        if(grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)
+            saveToDownloads(activity);
+        else Toast.makeText(activity,"Download permission denied; no ZIP saved",Toast.LENGTH_LONG).show();
+        return true;
+    }
+
+    public static void saveToDownloads(Activity activity){
         File logs=new File(activity.getFilesDir(),"logs");
         if(!new File(logs,"recvx.log").isFile()){
             Toast.makeText(activity,"No game log yet",Toast.LENGTH_SHORT).show();return;
         }
-        new android.app.AlertDialog.Builder(activity)
-            .setTitle("Share full diagnostic logs?")
-            .setMessage("Includes the complete available game log, GPU clock requests and session settings. Logs may contain local paths and device information. No game assets or save files are included. Choose a destination yourself.")
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Export",(dialog,which)->{
-                Toast.makeText(activity,"Preparing diagnostic ZIP",Toast.LENGTH_SHORT).show();
-                new Thread(()->{
-                    File output=null;
-                    try{
-                        File root=new File(activity.getCacheDir(),PREFIX);
-                        if(!root.isDirectory()&&!root.mkdirs())throw new IOException("Cannot create export folder");
-                        File[] old=root.listFiles();
-                        if(old!=null)for(File f:old)
-                            if(f.getName().matches("RECVX-diagnostics-[0-9a-f-]{36}\\.zip") &&
-                               System.currentTimeMillis()-f.lastModified()>7L*24*60*60*1000)f.delete();
-                        output=new File(root,"RECVX-diagnostics-"+UUID.randomUUID()+".zip");
-                        try(ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(output)))){
-                            copySnapshot(zip,new File(logs,"recvx.log"),"recvx.log");
-                            copySnapshot(zip,new File(logs,"gpu-clocks.log"),"gpu-clocks.log");
-                            copySnapshot(zip,new File(logs,"driver-loader.log"),"driver-loader.log");
-                            copySnapshot(zip,new File(logs,"session-settings.txt"),"session-settings.txt");
-                            zip.putNextEntry(new ZipEntry("export-info.txt"));
-                            String info="RECVX diagnostic snapshot\nExport UTC epoch ms: "+System.currentTimeMillis()+
-                                "\nFull available logs at export time. Active logs may grow during export.\n"+
-                                "No system-wide logcat, native tombstones, game assets or saves collected.\n";
-                            zip.write(info.getBytes(StandardCharsets.UTF_8));zip.closeEntry();
-                        }
-                        Uri uri=new Uri.Builder().scheme("content").authority(activity.getPackageName()+".diagnostics")
-                            .appendPath(output.getName()).build();
-                        activity.runOnUiThread(()->{
-                            if(activity.isFinishing()||activity.isDestroyed())return;
-                            Intent send=new Intent(Intent.ACTION_SEND).setType("application/zip")
-                                .putExtra(Intent.EXTRA_SUBJECT,"RECVX full diagnostics")
-                                .putExtra(Intent.EXTRA_STREAM,uri)
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                            send.setClipData(ClipData.newRawUri("RECVX diagnostics",uri));
-                            activity.startActivity(Intent.createChooser(send,"Share RECVX diagnostics"));
-                        });
-                    }catch(Exception e){
-                        if(output!=null)output.delete();
-                        activity.runOnUiThread(()->Toast.makeText(activity,"Export failed: "+e.getMessage(),Toast.LENGTH_LONG).show());
-                    }
-                },"recvx-diagnostic-export").start();
-            }).show();
+        if(android.os.Build.VERSION.SDK_INT<29&&
+           activity.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            activity.requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},DOWNLOAD_PERMISSION);
+            return;
+        }
+        Toast.makeText(activity,"Saving diagnostic ZIP to Downloads…",Toast.LENGTH_SHORT).show();
+        new Thread(()->{
+            String name="RECVX-diagnostics-"+UUID.randomUUID()+".zip";
+            Uri pending=null;
+            File legacyTemp=null;
+            try{
+                if(android.os.Build.VERSION.SDK_INT>=29){
+                    ContentValues values=new ContentValues();
+                    values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,name);
+                    values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"application/zip");
+                    values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,android.os.Environment.DIRECTORY_DOWNLOADS+"/");
+                    values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);
+                    pending=activity.getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+                    if(pending==null)throw new IOException("Cannot create Downloads entry");
+                    OutputStream out=activity.getContentResolver().openOutputStream(pending,"w");
+                    if(out==null)throw new IOException("Cannot open Downloads entry");
+                    writeZip(logs,out);
+                    ContentValues publish=new ContentValues();
+                    publish.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);
+                    if(activity.getContentResolver().update(pending,publish,null,null)!=1)
+                        throw new IOException("Cannot publish diagnostic ZIP");
+                    pending=null;
+                }else{
+                    File folder=android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+                    if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Cannot create Downloads folder");
+                    File destination=new File(folder,name);
+                    legacyTemp=new File(folder,"."+name+".part");
+                    writeZip(logs,new FileOutputStream(legacyTemp));
+                    if(!legacyTemp.renameTo(destination))throw new IOException("Cannot publish diagnostic ZIP");
+                    legacyTemp=null;
+                }
+                activity.runOnUiThread(()->Toast.makeText(activity,"Saved to Download/"+name,Toast.LENGTH_LONG).show());
+            }catch(Exception e){
+                if(pending!=null)try{activity.getContentResolver().delete(pending,null,null);}catch(Exception ignored){}
+                if(legacyTemp!=null)legacyTemp.delete();
+                activity.runOnUiThread(()->Toast.makeText(activity,"Export failed: "+e.getMessage(),Toast.LENGTH_LONG).show());
+            }
+        },"recvx-diagnostic-export").start();
+    }
+    private static void writeZip(File logs,OutputStream out) throws IOException{
+        try(OutputStream owned=out;ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(owned))){
+            copySnapshot(zip,new File(logs,"recvx.log"),"recvx.log");
+            copySnapshot(zip,new File(logs,"gpu-clocks.log"),"gpu-clocks.log");
+            copySnapshot(zip,new File(logs,"driver-loader.log"),"driver-loader.log");
+            copySnapshot(zip,new File(logs,"session-settings.txt"),"session-settings.txt");
+            zip.putNextEntry(new ZipEntry("export-info.txt"));
+            String info="RECVX diagnostic snapshot\nExport UTC epoch ms: "+System.currentTimeMillis()+
+                "\nFull available logs at export time. Active logs may grow during export.\n"+
+                "No system-wide logcat, native tombstones, game assets or saves collected.\n";
+            zip.write(info.getBytes(StandardCharsets.UTF_8));zip.closeEntry();
+        }
+    }
+    public static void copyPerformance(Activity activity){
+            File log=new File(activity.getFilesDir(),"logs/recvx.log");
+            if(!log.isFile()){Toast.makeText(activity,"No game log yet",Toast.LENGTH_SHORT).show();return;}
+            try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(log,"r")){
+                // Preserve the boot driver and precompile records even when a long
+                // session moves them outside the tail of the log.
+                long length=f.length();
+                int headSize=(int)Math.min(length,256*1024);
+                byte[] head=new byte[headSize]; f.readFully(head);
+                StringBuilder boot=new StringBuilder();
+                for(String line:new String(head,java.nio.charset.StandardCharsets.UTF_8).split("\\r?\\n")){
+                    if(line.contains("RECVX PERF:")&&(line.contains("driverName:")||line.contains("Vulkan device")||
+                       line.contains("custom Vulkan loader")||line.contains("startup_precompile")||
+                       line.contains("native_pipeline_cache")||line.contains("render_pipeline_cache")||line.contains("dense_host_memory")||line.contains("ADPF")||line.contains("mobile_affinity")))
+                        boot.append(line).append('\n');
+                }
+                long start=Math.max(0,length-96*1024);
+                f.seek(start); byte[] bytes=new byte[(int)(length-start)];f.readFully(bytes);
+                String data=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
+                StringBuilder perf=new StringBuilder();
+                for(String line:data.split("\\r?\\n"))if(line.contains("RECVX PERF:"))perf.append(line).append('\n');
+                String report=boot.toString()+(perf.length()>0?perf.toString():data);
+                File clockLog=new File(activity.getFilesDir(),"logs/gpu-clocks.log");
+                if(clockLog.isFile())try(java.io.RandomAccessFile cf=new java.io.RandomAccessFile(clockLog,"r")){
+                    long clockLength=cf.length();long offset=Math.max(0,clockLength-8192);cf.seek(offset);
+                    byte[] clockBytes=new byte[(int)(clockLength-offset)];cf.readFully(clockBytes);
+                    report+="\nGPU clock requests:\n"+new String(clockBytes,java.nio.charset.StandardCharsets.UTF_8);
+                }catch(java.io.IOException ignored){}
+                android.content.ClipboardManager clipboard=(android.content.ClipboardManager)activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                if(clipboard==null)throw new IOException("Clipboard unavailable");
+                ClipData clip=ClipData.newPlainText("RECVX performance",report);
+                // Suppress public clipboard previews for diagnostic text containing local paths.
+                android.os.PersistableBundle extras=new android.os.PersistableBundle();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+                clip.getDescription().setExtras(extras);
+                clipboard.setPrimaryClip(clip);
+                Toast.makeText(activity,"Performance log copied to clipboard",Toast.LENGTH_SHORT).show();
+            }catch(Exception e){Toast.makeText(activity,"Cannot read log: "+e.getMessage(),Toast.LENGTH_LONG).show();}
     }
 }
