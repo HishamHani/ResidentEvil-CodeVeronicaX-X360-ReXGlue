@@ -247,6 +247,7 @@ public final class GameActivity extends SDLActivity {
             "--recvx_pm4_bulk="+getIntent().getBooleanExtra("pm4_bulk",true),
             "--recvx_primitive_fast="+getIntent().getBooleanExtra("primitive_fast",true),
             "--recvx_native_rt_fast="+getIntent().getBooleanExtra("native_rt_fast",true),
+            "--recvx_resolve_profile="+getIntent().getBooleanExtra("profile_draws",false),
             "--recvx_resolve_legacy_dump="+getIntent().getBooleanExtra("resolve_legacy_dump",true),
             "--recvx_spirv_opt="+getIntent().getBooleanExtra("spirv_opt",false),
             "--recvx_thread_profile="+getIntent().getBooleanExtra("thread_profile",false),
