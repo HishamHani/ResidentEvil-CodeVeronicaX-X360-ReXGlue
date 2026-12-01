@@ -125,6 +125,7 @@ public final class LauncherActivity extends Activity {
         profileDraws.setText("Detailed draw timing (diagnostic; may reduce FPS)");
         profileDraws.setChecked(getSharedPreferences("perf",0).getBoolean("profile_draws",false));
         column.addView(profileDraws);
+        CheckBox gpuTimestamps=option(column,"gpu_timestamps","GPU submission timestamps (diagnostic)",false);
         TextView advanced=new TextView(this); advanced.setText("Advanced mobile options (restart game to apply)"); advanced.setTextColor(0xffdfbc72); column.addView(advanced);
         CheckBox adpf=option(column,"adpf","Android performance hint (native ADPF, Android 13+)",true);
         CheckBox idle=option(column,"adaptive_idle","Adaptive GPU command idle wait",true);
@@ -177,6 +178,7 @@ public final class LauncherActivity extends Activity {
             getSharedPreferences("perf",0).edit().putInt("mode",selected).putBoolean("show_fps",showFps.isChecked())
                 .putBoolean("profile_draws",profileDraws.isChecked()).apply();
             startActivity(new Intent(this,GameActivity.class).putExtra("direct_game_path",external==null?"":external.getAbsolutePath()).putExtra("perf_mode",selected).putExtra("show_fps",showFps.isChecked())
+                .putExtra("gpu_timestamps",gpuTimestamps.isChecked())
                 .putExtra("profile_draws",profileDraws.isChecked()).putExtra("adpf",adpf.isChecked())
                 .putExtra("adaptive_idle",idle.isChecked()).putExtra("gpu_affinity",affinity.isChecked()).putExtra("gpu_prime_core",prime.isChecked())
                 .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
