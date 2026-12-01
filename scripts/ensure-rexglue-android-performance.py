@@ -763,7 +763,8 @@ bool RecvXMobileFlag(const char* key) {
   return value && std::strcmp(value, "true") == 0;
 }
 void RecvXPreferFastCluster() {
-  if (!RecvXMobileFlag("RECVX_MOBILE_AFFINITY")) return;
+  const bool prime = RecvXMobileFlag("RECVX_MOBILE_PRIME");
+  if (!prime && !RecvXMobileFlag("RECVX_MOBILE_AFFINITY")) return;
   cpu_set_t allowed;
   CPU_ZERO(&allowed);
   if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0) return;
@@ -789,15 +790,15 @@ void RecvXPreferFastCluster() {
     if (CPU_ISSET(cpu, &allowed) && frequencies[cpu] == second) ++second_count;
   // Leave a unique prime core available for the guest/OS when a fast cluster
   // of at least two cores exists. Never expand the OS-provided allowed mask.
-  long target = (highest_count == 1 && second_count >= 2) ? second : highest;
-  if (highest_count < 2 && second_count < 2) return;
+  long target = (!prime && highest_count == 1 && second_count >= 2) ? second : highest;
+  if (!prime && highest_count < 2 && second_count < 2) return;
   cpu_set_t preferred;
   CPU_ZERO(&preferred);
   for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu)
     if (CPU_ISSET(cpu, &allowed) && frequencies[cpu] == target)
       CPU_SET(cpu, &preferred);
   int status = sched_setaffinity(0, sizeof(preferred), &preferred);
-  REXGPU_INFO("RECVX PERF: mobile_affinity status={} target_khz={}", status, target);
+  REXGPU_INFO("RECVX PERF: mobile_affinity status={} target_khz={} prime={}", status, target, prime);
 }
 }  // namespace
 #endif
