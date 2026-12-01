@@ -24,7 +24,7 @@ once(p,"  static const VkDescriptorPoolSize kDescriptorPoolSizeUniformBuffer;","
   };
   std::vector<RecvXDynamicSet> recvx_dynamic_sets_;""")
 p="src/graphics/vulkan/command_processor.cpp"
-once(p,"#include <chrono>","#include <chrono>\n#include <cstring>\n#if defined(__ANDROID__)\n#include <time.h>\n#endif")
+once(p,"#include <chrono>","#include <chrono>\n#include <cstring>\n#if defined(__ANDROID__)\n#include <sched.h>\n#include <time.h>\n#endif")
 once(p,"  static thread_local unsigned swaps = 0;","""  static thread_local unsigned swaps = 0;
   auto recvx_thread_cpu_ns = []() -> uint64_t {
     timespec ts{};
@@ -35,9 +35,9 @@ once(p,"  static thread_local unsigned swaps = 0;","""  static thread_local unsi
 once(p,"  if (seconds >= 5.0) {","""  if (seconds >= 5.0) {
     const uint64_t cpu_now = recvx_thread_cpu_ns();
     if (recvx_cpu_start && cpu_now >= recvx_cpu_start) {
-      REXGPU_INFO("RECVX PERF: command_thread_cpu_ms/frame={:.2f} command_thread_cpu_util_pct={:.1f}",
+      REXGPU_INFO("RECVX PERF: command_thread_cpu_ms/frame={:.2f} command_thread_cpu_util_pct={:.1f} cpu={}",
                   double(cpu_now - recvx_cpu_start) / (1000000.0 * swaps),
-                  double(cpu_now - recvx_cpu_start) / (10000000.0 * seconds));
+                  double(cpu_now - recvx_cpu_start) / (10000000.0 * seconds), sched_getcpu());
     }
     recvx_cpu_start = cpu_now;""")
 once(p,'REXCVAR_DEFINE_BOOL(recvx_skip_same_constants, false, "GPU/Vulkan",','''REXCVAR_DEFINE_BOOL(recvx_dynamic_ubo, false, "GPU/Vulkan",
