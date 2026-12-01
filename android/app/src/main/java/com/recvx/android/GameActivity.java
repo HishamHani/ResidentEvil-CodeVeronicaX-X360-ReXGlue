@@ -28,7 +28,7 @@ public final class GameActivity extends SDLActivity {
     private TextView editorSelection;
     private AlertDialog settingsDialog;
     private InputManager inputManager;
-    private boolean listening, showTouch=true, autoHide=true, showFps=true;
+    private boolean listening, showTouch=true, autoHide=false, showFps=true;
     private final InputManager.InputDeviceListener deviceListener=new InputManager.InputDeviceListener(){
         public void onInputDeviceAdded(int id){refreshTouchVisibility();}
         public void onInputDeviceRemoved(int id){refreshTouchVisibility();}
@@ -109,7 +109,8 @@ public final class GameActivity extends SDLActivity {
         TextView perf=new TextView(this);perf.setText("PERFORMANCE / DIAGNOSTICS");perf.setTextColor(0xffb08838);box.addView(perf);
         check(box,"Show GAME / PRESENT FPS and frame time",showFps,(b,v)->setFpsVisible(v));
         if(Build.VERSION.SDK_INT>=29)check(box,"Request GPU turbo (thermal protection remains active)",turboRequested,(b,v)->{turboRequested=v;logTurbo("live_setting requested="+v);refreshTurbo();});
-        Button export=new Button(this);export.setText("Export diagnostics");box.addView(export);export.setOnClickListener(v->{settingsDialog.dismiss();DiagnosticShare.share(this);});
+        Button export=new Button(this);export.setText("Save Full Diagnostics (ZIP)");box.addView(export);export.setOnClickListener(v->{settingsDialog.dismiss();DiagnosticShare.saveToDownloads(this);});
+        Button copy=new Button(this);copy.setText("Copy performance log");box.addView(copy);copy.setOnClickListener(v->{settingsDialog.dismiss();DiagnosticShare.copyPerformance(this);});
         TextView note=new TextView(this);note.setText("Vulkan driver, shader workers and memory settings require relaunch. Frame generation is not implemented.");box.addView(note);
         RecvxUi.styleTree(this,box);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(box);
@@ -322,17 +323,34 @@ public final class GameActivity extends SDLActivity {
             out.write(data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }catch(java.io.IOException ignored){}
     }
+    // SDL may request an orientation from the game hints. Keep gameplay landscape.
+    @Override public void setRequestedOrientation(int requestedOrientation){
+        super.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(request,permissions,grants);
+        DiagnosticShare.onPermissionResult(this,request,grants);
+    }
     @Override protected void onCreate(Bundle state){
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         super.onCreate(state);
         turboRequested=Build.VERSION.SDK_INT>=29&&getIntent().getBooleanExtra("gpu_turbo",false);
         if(turboRequested)logTurbo("session_start requested=true");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(mLayout==null)return;
+        // Apply the requested visible-touch defaults once on this update, then
+        // respect future user changes. Preserve positions and global scale.
+        if(!controlsPrefs().getBoolean("ui1_touch_defaults_applied",false)){
+            SharedPreferences.Editor defaults=controlsPrefs().edit().putBoolean("show_touch",true)
+                .putBoolean("auto_hide",false).putBoolean("ui1_touch_defaults_applied",true);
+            if(controlsPrefs().getInt("opacity",45)==0)defaults.putInt("opacity",45);
+            defaults.apply();
+        }
         touch=new TouchPad(this);
-        touch.setOpacity(getSharedPreferences("controls",0).getInt("opacity",45));
+        touch.setOpacity(controlsPrefs().getInt("opacity",45));
         mLayout.addView(touch,new RelativeLayout.LayoutParams(-1,-1));
         showTouch=controlsPrefs().getBoolean("show_touch",true);
-        autoHide=controlsPrefs().getBoolean("auto_hide",true);
+        autoHide=controlsPrefs().getBoolean("auto_hide",false);
         showFps=controlsPrefs().getBoolean("show_fps_live",getIntent().getBooleanExtra("show_fps",true));
         inputManager=(InputManager)getSystemService(INPUT_SERVICE);
         menuButton=new Button(this);menuButton.setText("MENU");RecvxUi.button(this,menuButton,false);menuButton.setTextSize(11);
