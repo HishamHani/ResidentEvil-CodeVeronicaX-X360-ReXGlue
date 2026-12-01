@@ -112,6 +112,17 @@ once(p,"      PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets
         PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
                                          depth_and_color_render_targets, last_update_transfers());""")
 
+# Build the SDK-pinned SPIRV-Tools submodule for Android only.
+p="thirdparty/CMakeLists.txt"
+once(p,"    add_subdirectory(spirv-headers)", """    add_subdirectory(spirv-headers)
+    if(ANDROID)
+        set(SPIRV-Headers_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/spirv-headers" CACHE PATH "" FORCE)
+        set(SPIRV_SKIP_TESTS ON CACHE BOOL "" FORCE)
+        set(SPIRV_SKIP_EXECUTABLES ON CACHE BOOL "" FORCE)
+        set(SPIRV_WERROR OFF CACHE BOOL "" FORCE)
+        add_subdirectory(spirv-tools EXCLUDE_FROM_ALL)
+    endif()""")
+
 # Optional SPIRV-Tools. No fast-math, precision reduction, descriptor remapping,
 # or aggressive DCE. The optimizer validates input/output; on failure keep
 # original SPIR-V. If dependency unavailable build original shader path.
@@ -152,7 +163,8 @@ once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->dev
     if (version <= 0x00010500 &&
         optimizer.Run(shader_module_create_info.pCode,
                       shader_module_create_info.codeSize / sizeof(uint32_t), &optimized, options) &&
-        !optimized.empty()) {
+        !optimized.empty() &&
+        spvtools::SpirvTools(env).Validate(optimized.data(), optimized.size())) {
       auto original = shader_module_create_info.codeSize;
       shader_module_create_info.codeSize = optimized.size() * sizeof(uint32_t);
       shader_module_create_info.pCode = optimized.data();
@@ -183,7 +195,8 @@ once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->dev
 # active host threads, not automatically which are recompiled guest routines.
 p="src/graphics/vulkan/command_processor.cpp"
 once(p,"#include <algorithm>","""#include <algorithm>
-#if REX_PLATFORM_ANDROID
+#if defined(__ANDROID__)
+#include <cstdlib>
 #include <dirent.h>
 #include <unistd.h>
 #include <fstream>
