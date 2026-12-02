@@ -228,6 +228,10 @@ struct Result {
 };
 inline Result ApplyMask(const cpu_set_t& wanted,long max_khz) {
   Result r; r.max_khz=max_khz;
+  long selected_khz=0;
+  for(int i=0;i<CPU_SETSIZE;++i) if(CPU_ISSET(i,&wanted))
+    selected_khz=std::max(selected_khz,Cpus().frequency[i]);
+  if(selected_khz) r.max_khz=selected_khz;
   if(!CPU_COUNT(&wanted)) return r;
   cpu_set_t actual{};
   if(sched_getaffinity(0,sizeof(actual),&actual)!=0) return r;
@@ -283,10 +287,18 @@ new=r"""void RecvXPreferFastCluster() {
   const bool prime = RecvXMobileFlag("RECVX_MOBILE_PRIME");
   if (!prime && !RecvXMobileFlag("RECVX_MOBILE_AFFINITY")) return;
   const auto r = recvx_mobile::Command(prime);
-  REXGPU_INFO("RECVX PERF: mobile_affinity_verified={} allowed_count={} running_cpu={} attempted={}",
-              r.verified, r.count, r.cpu, r.attempted);
-  REXGPU_INFO("RECVX PERF: mobile_affinity status={} errno={} target_khz={} prime={}",
-              r.status, r.error, r.max_khz, prime);
+  static thread_local int prev_count=-1, prev_status=-2;
+  static thread_local bool prev_verified=false;
+  static thread_local auto next_log=std::chrono::steady_clock::time_point{};
+  const auto now=std::chrono::steady_clock::now();
+  if (r.count!=prev_count || r.status!=prev_status || r.verified!=prev_verified || now>=next_log) {
+    REXGPU_INFO("RECVX PERF: mobile_affinity_verified={} allowed_count={} running_cpu={} attempted={}",
+                r.verified, r.count, r.cpu, r.attempted);
+    REXGPU_INFO("RECVX PERF: mobile_affinity status={} errno={} target_khz={} prime={}",
+                r.status, r.error, r.max_khz, prime);
+    prev_count=r.count; prev_status=r.status; prev_verified=r.verified;
+    next_log=now+std::chrono::seconds(60);
+  }
 }"""
 if new not in s:
     start=s.index("void RecvXPreferFastCluster() {")
@@ -381,7 +393,7 @@ once(p,"""  auto temp = recvx_driver_cache_path_;
   } else {
     REXGPU_INFO("RECVX PERF: native_pipeline_cache_saved_bytes={}", size);
   }""","""  const auto path = recvx_driver_cache_path_;
-  auto write = [path, blob=std::move(blob), size]() {
+  auto write = [path, blob=std::move(blob), size, final_save]() {
     auto temp=path;
     temp += ".tmp";
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
@@ -393,7 +405,7 @@ once(p,"""  auto temp = recvx_driver_cache_path_;
       std::filesystem::remove(temp,ec);
       REXGPU_WARN("RECVX PERF: native pipeline cache save failed");
     } else {
-      REXGPU_INFO("RECVX PERF: native_pipeline_cache_saved_bytes={} background=true",size);
+      REXGPU_INFO("RECVX PERF: native_pipeline_cache_saved_bytes={} background={}",size,!final_save);
     }
   };
   if (final_save) {
