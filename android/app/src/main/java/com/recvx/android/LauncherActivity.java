@@ -92,8 +92,15 @@ public final class LauncherActivity extends Activity {
         column.addView(customDriver);
         CheckBox turbo=option(column,"gpu_turbo","Force Max GPU Clocks (experimental)",false);
         turbo.setEnabled(android.os.Build.VERSION.SDK_INT>=29);
+        final int[] turboIntervals={0,5,10,15,30};
+        Spinner turboReassert=choice(column,"gpu_turbo_reassert_index","Request maximum GPU clocks again every",new String[]{"0 s (initial / resume only)","5 s (recommended)","10 s","15 s","30 s"},1);
+        turboReassert.setEnabled(android.os.Build.VERSION.SDK_INT>=29 && turbo.isChecked());
+        turbo.setOnCheckedChangeListener((button,checked)->{
+            getSharedPreferences("perf",0).edit().putBoolean("gpu_turbo",checked).apply();
+            turboReassert.setEnabled(android.os.Build.VERSION.SDK_INT>=29 && checked);
+        });
         TextView turboNote=new TextView(this);
-        turboNote.setText("AdrenoTools max-clock request for system or Turnip driver. Foreground only; releases on focus loss or thermal warning. Higher heat and battery use. Android thermal protection remains active.");
+        turboNote.setText("AdrenoTools max-clock request for system or Turnip driver. Foreground only; releases on focus loss or thermal warning. Periodic reassert applies only with Turbo enabled. Higher heat and battery use. Android thermal protection remains active.");
         turboNote.setTextColor(0xffbcbcbc);column.addView(turboNote);
         installDriver=new Button(this);installDriver.setText("Install Turnip driver ZIP");
         installDriver.setOnClickListener(v->{
@@ -264,6 +271,7 @@ public final class LauncherActivity extends Activity {
                 .putExtra("workers",workers.getSelectedItemPosition()).putExtra("texture_budget",budget.getSelectedItemPosition())
                 .putExtra("anisotropy",aniso.getSelectedItemPosition())
                 .putExtra("gpu_turbo",turbo.isChecked()&&android.os.Build.VERSION.SDK_INT>=29)
+                .putExtra("gpu_turbo_reassert_seconds",turboIntervals[turboReassert.getSelectedItemPosition()])
                 .putExtra("driver_dir",customDriver.isChecked()?getSharedPreferences("driver",0).getString("dir",""):"")
                 .putExtra("driver_name",customDriver.isChecked()?getSharedPreferences("driver",0).getString("library",""):""));
         });
