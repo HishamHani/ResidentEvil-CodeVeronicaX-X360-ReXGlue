@@ -160,6 +160,11 @@ public final class LauncherActivity extends Activity {
         CheckBox workerHint=option(column,"multi_adpf","ADPF for Vulkan recording worker",true);
         CheckBox affinityAudit=option(column,"affinity_audit","Audit and restore permitted Prime Core affinity",true);
         CheckBox foldClear=option(column,"fold_clear","Merge adjacent full color clear into render loadOp",true);
+        CheckBox ioOffsets=option(column,"io_offsets","Title I/O: explicit offset and scatter read fixes",true);
+        CheckBox ioHistory=option(column,"io_history","Keep recent file reads for Disc Read Error reports",true);
+        CheckBox audioShortLock=option(column,"audio_short_lock","Audio: shorter callback queue lock",true);
+        CheckBox audioProfile=option(column,"audio_profile","Guest audio callback CPU timing (diagnostic)",false);
+        CheckBox presentProfile=option(column,"present_profile","SDL paint CPU timing (diagnostic)",false);
         CheckBox threadProfile=option(column,"thread_profile","Process thread CPU profiling (diagnostic)",false);
         CheckBox nativeRenderer=option(column,"native_renderer","Specialized renderer: exact pipeline dispatch (preview)",true);
         CheckBox material=option(column,"native_material","Specialized sampler/material cache",true);
@@ -192,7 +197,7 @@ public final class LauncherActivity extends Activity {
         Spinner workers=choice(column,"workers","Pipeline worker count",new String[]{"Preset default","Automatic","2 workers","4 workers","5 workers"},0);
         Spinner budget=choice(column,"texture_budget","Texture cache budget (soft / hard)",new String[]{"384 / 768 MB (default)","512 / 1024 MB","768 / 1536 MB"},0);
         Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (4x eligible textures)","Original guest filtering (no override)","Disable anisotropy (lower quality)"},0);
-        Button recommended=new Button(this);recommended.setText("Restore recommended 0.3.2 profile");
+        Button recommended=new Button(this);recommended.setText("Restore recommended 0.3.3 profile");
         column.addView(recommended);
         recommended.setOnClickListener(v->{
             mode.setSelection(25);
@@ -203,6 +208,8 @@ public final class LauncherActivity extends Activity {
             submitWorker.setChecked(false);spirvOpt.setChecked(true);
             shaderDisk.setChecked(true);shaderAdvanced.setChecked(false);tripleStaging.setChecked(true);
             workerHint.setChecked(true);affinityAudit.setChecked(true);foldClear.setChecked(true);
+            ioOffsets.setChecked(true);ioHistory.setChecked(true);audioShortLock.setChecked(true);
+            audioProfile.setChecked(false);presentProfile.setChecked(false);
             directUpload.setChecked(false);dense.setChecked(false);resolve.setSelection(0);
             nativeVerify.setChecked(false);materialVerify.setChecked(false);
             profileDraws.setChecked(false);gpuTimestamps.setChecked(false);threadProfile.setChecked(false);
@@ -215,12 +222,14 @@ public final class LauncherActivity extends Activity {
             quickPoll.setChecked(false);memexport.setChecked(true);memexportEnabled.setChecked(true);
             pageRefresh.setChecked(true);depth.setChecked(false);budget.setSelection(0);aniso.setSelection(0);
             getSharedPreferences("perf",0).edit().putInt("mode",25).putBoolean("profile_draws",false).apply();
-            Toast.makeText(this,"Recommended 0.3.2 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,"Recommended 0.3.3 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
         });
         reference.setOnClickListener(v->{
             mode.setSelection(21);adpf.setChecked(true);idle.setChecked(true);
             shaderDisk.setChecked(false);shaderAdvanced.setChecked(false);tripleStaging.setChecked(false);
             workerHint.setChecked(false);affinityAudit.setChecked(false);foldClear.setChecked(false);
+            ioOffsets.setChecked(false);ioHistory.setChecked(true);audioShortLock.setChecked(false);
+            audioProfile.setChecked(false);presentProfile.setChecked(false);
             affinity.setChecked(false);prime.setChecked(false);async.setChecked(true);cache.setChecked(true);
             nativeCache.setChecked(true);rtCache.setChecked(true);workers.setSelection(4);
             preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
@@ -257,6 +266,9 @@ public final class LauncherActivity extends Activity {
                 .putExtra("spirv_persistent",shaderDisk.isChecked()).putExtra("spirv_advanced",shaderAdvanced.isChecked())
                 .putExtra("triple_staging",tripleStaging.isChecked()).putExtra("multi_adpf",workerHint.isChecked())
                 .putExtra("affinity_audit",affinityAudit.isChecked()).putExtra("fold_clear",foldClear.isChecked())
+                .putExtra("io_offsets",ioOffsets.isChecked()).putExtra("io_history",ioHistory.isChecked())
+                .putExtra("audio_short_lock",audioShortLock.isChecked()).putExtra("audio_profile",audioProfile.isChecked())
+                .putExtra("present_profile",presentProfile.isChecked())
                 .putExtra("native_renderer",nativeRenderer.isChecked()).putExtra("native_renderer_verify",nativeVerify.isChecked())
                 .putExtra("dynamic_ubo",dynamicUbo.isChecked())
                 .putExtra("disable_desktop_toasts",disableToasts.isChecked())
