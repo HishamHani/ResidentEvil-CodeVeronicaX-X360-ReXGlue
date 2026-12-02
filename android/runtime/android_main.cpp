@@ -89,6 +89,8 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     // Set defaults before starting any native worker threads.
     const std::pair<const char*, const char*> mobile_switches[] = {
         {"--recvx-mobile-hint=", "RECVX_MOBILE_HINT"},
+        {"--recvx-mobile-multi-hint=", "RECVX_MOBILE_MULTI_HINT"},
+        {"--recvx-mobile-affinity-audit=", "RECVX_MOBILE_AFFINITY_AUDIT"},
         {"--recvx-mobile-idle=", "RECVX_MOBILE_IDLE"},
         {"--recvx-mobile-affinity=", "RECVX_MOBILE_AFFINITY"},
         {"--recvx-mobile-prime=", "RECVX_MOBILE_PRIME"}};
