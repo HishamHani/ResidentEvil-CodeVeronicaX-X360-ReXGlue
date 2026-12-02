@@ -67,23 +67,24 @@ once(p,'    REXGPU_INFO("RECVX PERF: async_record_jobs/frame=', '''    REXGPU_IN
 # Share original pool allocation logic, preserving its failure handling.
 f=sdk/p
 s=f.read_text()
-start=s.index("    if (command_buffers_writable_.empty()) {",s.index("bool VulkanCommandProcessor::EndSubmission(bool is_swap)"))
-end=s.index("\n  }\n\n  bool is_closing_frame",start)
-old=s[start:end]
-if "vkAllocateCommandBuffers" not in old or "command_buffers_writable_.push_back(command_buffer);" not in old:
-    raise SystemExit("Unexpected writable pool block")
-s=s[:start]+"    if (!RecvXEnsureWritableCommandBuffer()) return false;"+s[end:]
-fn="""bool VulkanCommandProcessor::RecvXEnsureWritableCommandBuffer() {
-  const auto* vulkan_device = GetVulkanDevice();
-  const auto& dfn = vulkan_device->functions();
-  const VkDevice device = vulkan_device->device();
-"""+old+"""
-  return true;
-}
-
-"""
-s=s.replace("bool VulkanCommandProcessor::EndSubmission(bool is_swap) {",fn+"bool VulkanCommandProcessor::EndSubmission(bool is_swap) {",1)
-f.write_text(s)
+if "bool VulkanCommandProcessor::RecvXEnsureWritableCommandBuffer()" not in s:
+    start=s.index("    if (command_buffers_writable_.empty()) {",s.index("bool VulkanCommandProcessor::EndSubmission(bool is_swap)"))
+    end=s.index("\n  }\n\n  bool is_closing_frame",start)
+    old=s[start:end]
+    if "vkAllocateCommandBuffers" not in old or "command_buffers_writable_.push_back(command_buffer);" not in old:
+        raise SystemExit("Unexpected writable pool block")
+    s=s[:start]+"    if (!RecvXEnsureWritableCommandBuffer()) return false;"+s[end:]
+    fn="""bool VulkanCommandProcessor::RecvXEnsureWritableCommandBuffer() {
+      const auto* vulkan_device = GetVulkanDevice();
+      const auto& dfn = vulkan_device->functions();
+      const VkDevice device = vulkan_device->device();
+    """+old+"""
+      return true;
+    }
+    
+    """
+    s=s.replace("bool VulkanCommandProcessor::EndSubmission(bool is_swap) {",fn+"bool VulkanCommandProcessor::EndSubmission(bool is_swap) {",1)
+    f.write_text(s)
 once(p,"bool VulkanCommandProcessor::EndSubmission(bool is_swap) {","""void VulkanCommandProcessor::RecvXDrainStream() {
   if (!recvx_stream_future_.valid()) return;
   const auto start = std::chrono::steady_clock::now();
@@ -113,7 +114,7 @@ void VulkanCommandProcessor::RecvXMaybeStream() {
   // Explicit experimental opt-in. Timestamp-enabled runs use the original
   // path. Never share the worker with a previous pending submission.
   if (!REXCVAR_GET(recvx_stream_record) || recvx_timestamp_pool_ ||
-      REXCVAR_GET(recvx_direct_upload) || !submission_open_ || recvx_stream_failed_ ||
+      !submission_open_ || recvx_stream_failed_ ||
       recvx_submit_pending_.valid() || pipeline_cache_->IsCreatingPipelines()) return;
   const size_t total = deferred_command_buffer_.RecvXElementCount();
   if (total < recvx_stream_offset_ ||
