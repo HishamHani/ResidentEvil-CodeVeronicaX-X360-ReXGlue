@@ -32,14 +32,14 @@ namespace {
 struct RecvXReadRecord {
   uint64_t sequence = 0, offset = 0;
   uint32_t address = 0, requested = 0, received = 0, status = 0;
-  bool synchronous = false;
+  bool synchronous = false, scatter = false;
   char name[96] = {};
 };
 std::mutex recvx_read_history_mutex;
 std::array<RecvXReadRecord, 64> recvx_read_history{};
 uint64_t recvx_read_sequence = 0;
 void RecvXRememberRead(const XFile& file, uint64_t offset, uint32_t address,
-                       uint32_t requested, uint32_t received, X_STATUS status) {
+                       uint32_t requested, uint32_t received, X_STATUS status, bool scatter = false) {
   if (!REXCVAR_GET(recvx_io_history)) return;
   std::lock_guard<std::mutex> lock(recvx_read_history_mutex);
   auto& item = recvx_read_history[recvx_read_sequence % recvx_read_history.size()];
@@ -50,6 +50,7 @@ void RecvXRememberRead(const XFile& file, uint64_t offset, uint32_t address,
   item.received = received;
   item.status = uint32_t(status);
   item.synchronous = file.is_synchronous();
+  item.scatter = scatter;
   std::snprintf(item.name, sizeof(item.name), "%s", file.name().c_str());
 }
 }
@@ -66,17 +67,18 @@ void RecvXDumpReadHistory() {
   REXSYS_WARN("RECVX IO: disc_error_read_history count={}", count);
   for (uint64_t i = sequence - count; i < sequence; ++i) {
     const auto& v = snapshot[i % snapshot.size()];
-    REXSYS_WARN("RECVX IO: seq={} file={} offset={} address={:08X} requested={} received={} status={:08X} sync={}",
+    REXSYS_WARN("RECVX IO: seq={} file={} offset={} address={:08X} requested={} received={} status={:08X} sync={} scatter={}",
                 v.sequence, v.name, v.offset, v.address, v.requested,
-                v.received, v.status, v.synchronous);
+                v.received, v.status, v.synchronous, v.scatter);
   }
 }
 """)
 once(p,"            if (byte_offset) {\n              position_ = byte_offset;\n            }","""            if (byte_offset || REXCVAR_GET(recvx_io_offsets)) {
               position_ = byte_offset;
             }""")
-once(p,"  if (out_bytes_read) {\n    *out_bytes_read = uint32_t(bytes_read);\n  }\n\n  if (notify_completion) {","""  RecvXRememberRead(*this, byte_offset, buffer_guest_address, buffer_length,
-                    uint32_t(bytes_read), result);
+once(p,"  if (out_bytes_read) {\n    *out_bytes_read = uint32_t(bytes_read);\n  }\n\n  if (notify_completion) {","""  if (notify_completion)
+    RecvXRememberRead(*this, byte_offset, buffer_guest_address, buffer_length,
+                      uint32_t(bytes_read), result);
   if (out_bytes_read) {
     *out_bytes_read = uint32_t(bytes_read);
   }
@@ -91,6 +93,14 @@ once(p,"    read_total += bytes_read;\n    read_remain -= read_length;","""    r
     // while leaving an unfilled hole in this one.
     if (REXCVAR_GET(recvx_io_offsets) && bytes_read < read_length) break;
     read_remain -= read_length;""")
+once(p,"  uint32_t read_total = 0;\n  uint32_t read_remain = length;","""  const uint64_t recvx_scatter_offset = byte_offset == uint64_t(-1) ? position_ : byte_offset;
+  uint32_t read_total = 0;
+  uint32_t read_remain = length;""")
+once(p,"  if (out_bytes_read) {\n    *out_bytes_read = uint32_t(read_total);\n  }","""  RecvXRememberRead(*this, recvx_scatter_offset, segments_guest_address, length,
+                    read_total, result, true);
+  if (out_bytes_read) {
+    *out_bytes_read = uint32_t(read_total);
+  }""")
 p="include/rex/system/xfile.h"
 once(p,"namespace rex::system {","""namespace rex::system {
 void RecvXDumpReadHistory();""")
@@ -102,8 +112,11 @@ once(p,'  REXKRNL_ERROR("XamShowDirtyDiscErrorUI called! user_index={}", uint32_
 # Preserve I/O status and completion ordering, record syscall errors before
 # existing STATUS_PENDING translation, including invalid handles.
 p="src/kernel/xboxkrnl/xboxkrnl_io.cpp"
+once(p,"#include <rex/filesystem/device.h>","#include <atomic>\n#include <rex/filesystem/device.h>")
 once(p,"      if (!file->is_synchronous() && result != X_STATUS_END_OF_FILE) {","""      if (XFAILED(result) || bytes_read < buffer_length) {
-        REXKRNL_WARN("RECVX IO: NtReadFile short_or_failed handle={:08X} requested={} received={} status={:08X} apc={}",
+        static std::atomic<uint64_t> anomalies{0};
+        const auto count = anomalies.fetch_add(1, std::memory_order_relaxed);
+        if (count < 16 || count % 128 == 0) REXKRNL_WARN("RECVX IO: NtReadFile short_or_failed handle={:08X} requested={} received={} status={:08X} apc={}",
                     uint32_t(file_handle), uint32_t(buffer_length), bytes_read,
                     uint32_t(result), apc_requested);
       }
@@ -119,7 +132,9 @@ def scatter_once(old,new):
     if region.count(old)!=1: raise SystemExit("Unexpected NtReadFileScatter anchor")
     file.write_text(src[:start]+region.replace(old,new,1)+src[end:])
 scatter_once("      if (!file->is_synchronous()) {\n        result = X_STATUS_PENDING;\n      }\n\n      // Mark that we should signal the event now.","""      if (XFAILED(result) || bytes_read < length) {
-        REXKRNL_WARN("RECVX IO: NtReadFileScatter short_or_failed handle={:08X} requested={} received={} status={:08X}",
+        static std::atomic<uint64_t> anomalies{0};
+        const auto count = anomalies.fetch_add(1, std::memory_order_relaxed);
+        if (count < 16 || count % 128 == 0) REXKRNL_WARN("RECVX IO: NtReadFileScatter short_or_failed handle={:08X} requested={} received={} status={:08X}",
                     uint32_t(file_handle), uint32_t(length), bytes_read, uint32_t(result));
       }
       if (!file->is_synchronous()) {
@@ -156,7 +171,7 @@ once(p,"      if (!SDL_PutAudioStreamData(stream, data, len)) {\n        REXAPU_
       if (REXCVAR_GET(recvx_audio_short_lock)) guard.unlock();""")
 # Remove the unsynchronized diagnostic size read from the producer.
 once(p,"  static uint32_t sdl_submit_count = 0;\n  if (sdl_submit_count < 10) {","""  std::unique_lock<std::mutex> queue_guard(frames_mutex_);
-  static uint32_t sdl_submit_count = 0;
+  static thread_local uint32_t sdl_submit_count = 0;
   if (sdl_submit_count < 10) {""")
 once(p,"  {\n    std::unique_lock<std::mutex> guard(frames_mutex_);\n    frames_queued_.push(output_frame);\n    PROFILE_BUFFER_QUEUE_DEPTH(static_cast<int64_t>(frames_queued_.size()));\n  }","""  frames_queued_.push(output_frame);
   PROFILE_BUFFER_QUEUE_DEPTH(static_cast<int64_t>(frames_queued_.size()));""")
@@ -165,7 +180,7 @@ once(p,"  {\n    std::unique_lock<std::mutex> guard(frames_mutex_);\n    frames_
 p="src/audio/audio_system.cpp"
 once(p,"#include <rex/cvar.h>","""#include <rex/cvar.h>
 #include <chrono>
-#if REX_PLATFORM_ANDROID
+#if defined(__ANDROID__)
 #include <time.h>
 #endif
 REXCVAR_DEFINE_BOOL(recvx_audio_profile, false, "Audio",
