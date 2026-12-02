@@ -35,6 +35,13 @@ public final class LauncherActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Apply the new shader-test default once to existing installs too.
+        // Do not override later manual changes or unrelated saved settings.
+        android.content.SharedPreferences perfDefaults=getSharedPreferences("perf",0);
+        if(!perfDefaults.getBoolean("spirv_layout_profile_v32_applied",false)){
+            perfDefaults.edit().putBoolean("spirv_opt",true)
+                .putBoolean("spirv_layout_profile_v32_applied",true).apply();
+        }
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff101214);
         TextView brand=new TextView(this);brand.setText("RECVX   /   ANDROID");brand.setTextColor(0xffdfbc72);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
         LinearLayout home=page(), graphics=page(), performance=page(), controls=page(), diagnostics=page();
@@ -139,7 +146,7 @@ public final class LauncherActivity extends Activity {
         CheckBox primitiveFast=option(column,"primitive_fast","Native auto-indexed primitive fastpath",false);
         CheckBox rtFast=option(column,"native_rt_fast","Skip empty render-target transfers",false);
         CheckBox resolveLegacy=option(column,"resolve_legacy_dump","Bypass redundant resolve preflight",false);
-        CheckBox spirvOpt=option(column,"spirv_opt","SPIR-V optimization (experimental; validate image)",false);
+        CheckBox spirvOpt=option(column,"spirv_opt","SPIR-V optimization (experimental; validate image)",true);
         CheckBox threadProfile=option(column,"thread_profile","Process thread CPU profiling (diagnostic)",false);
         CheckBox nativeRenderer=option(column,"native_renderer","Specialized renderer: exact pipeline dispatch (preview)",true);
         CheckBox material=option(column,"native_material","Specialized sampler/material cache",true);
@@ -180,7 +187,7 @@ public final class LauncherActivity extends Activity {
             parallelRecord.setChecked(true);splitRecord.setChecked(true);
             nativeRenderer.setChecked(true);material.setChecked(true);dynamicUbo.setChecked(true);
             prime.setChecked(true);cpuFast.setChecked(true);affinity.setChecked(false);
-            submitWorker.setChecked(false);spirvOpt.setChecked(false);
+            submitWorker.setChecked(false);spirvOpt.setChecked(true);
             directUpload.setChecked(false);dense.setChecked(false);resolve.setSelection(0);
             nativeVerify.setChecked(false);materialVerify.setChecked(false);
             profileDraws.setChecked(false);gpuTimestamps.setChecked(false);threadProfile.setChecked(false);
