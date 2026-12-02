@@ -31,7 +31,7 @@ once(p,"namespace rex::system {\n","""namespace rex::system {
 namespace {
 struct RecvXReadRecord {
   uint64_t sequence = 0, offset = 0;
-  uint32_t handle = 0, address = 0, requested = 0, received = 0, status = 0;
+  uint32_t address = 0, requested = 0, received = 0, status = 0;
   bool synchronous = false;
   char name[96] = {};
 };
@@ -45,7 +45,6 @@ void RecvXRememberRead(const XFile& file, uint64_t offset, uint32_t address,
   auto& item = recvx_read_history[recvx_read_sequence % recvx_read_history.size()];
   item.sequence = ++recvx_read_sequence;
   item.offset = offset;
-  item.handle = file.handle();
   item.address = address;
   item.requested = requested;
   item.received = received;
@@ -67,8 +66,8 @@ void RecvXDumpReadHistory() {
   REXSYS_WARN("RECVX IO: disc_error_read_history count={}", count);
   for (uint64_t i = sequence - count; i < sequence; ++i) {
     const auto& v = snapshot[i % snapshot.size()];
-    REXSYS_WARN("RECVX IO: seq={} file={} handle={:08X} offset={} address={:08X} requested={} received={} status={:08X} sync={}",
-                v.sequence, v.name, v.handle, v.offset, v.address, v.requested,
+    REXSYS_WARN("RECVX IO: seq={} file={} offset={} address={:08X} requested={} received={} status={:08X} sync={}",
+                v.sequence, v.name, v.offset, v.address, v.requested,
                 v.received, v.status, v.synchronous);
   }
 }
@@ -109,7 +108,17 @@ once(p,"      if (!file->is_synchronous() && result != X_STATUS_END_OF_FILE) {",
                     uint32_t(result), apc_requested);
       }
       if (!file->is_synchronous() && result != X_STATUS_END_OF_FILE) {""")
-once(p,"      if (!file->is_synchronous()) {\n        result = X_STATUS_PENDING;\n      }\n\n      // Mark that we should signal the event now.","""      if (XFAILED(result) || bytes_read < length) {
+# The same pending conversion also exists in NtWriteFile; isolate Scatter.
+def scatter_once(old,new):
+    file=sdk/p
+    src=file.read_text()
+    start=src.index("u32 NtReadFileScatter_entry(")
+    end=src.index("u32 NtWriteFile_entry(",start)
+    region=src[start:end]
+    if new in region: return
+    if region.count(old)!=1: raise SystemExit("Unexpected NtReadFileScatter anchor")
+    file.write_text(src[:start]+region.replace(old,new,1)+src[end:])
+scatter_once("      if (!file->is_synchronous()) {\n        result = X_STATUS_PENDING;\n      }\n\n      // Mark that we should signal the event now.","""      if (XFAILED(result) || bytes_read < length) {
         REXKRNL_WARN("RECVX IO: NtReadFileScatter short_or_failed handle={:08X} requested={} received={} status={:08X}",
                     uint32_t(file_handle), uint32_t(length), bytes_read, uint32_t(result));
       }
