@@ -76,17 +76,15 @@ once(p,'      if (upload_buffer_mapping == nullptr) {\n        REXGPU_ERROR("Sha
       if (upload_buffer_mapping == nullptr) {
         REXGPU_ERROR("Shared memory: Failed to get a Vulkan upload buffer");''')
 # Count only successful allocation, not attempted or bypassed uploads.
-once(p,"        successful = false;\n        break;\n      }\n","""        successful = false;
-        break;
-      }
-      recvx_upload_lane_bytes_[recvx_lane_index] += upload_buffer_size;
-""")
+once(p,"      MakeRangeValid(upload_range_start << page_size_log2(), uint32_t(upload_buffer_size), false);","""      recvx_upload_lane_bytes_[recvx_lane_index] += upload_buffer_size;
+      MakeRangeValid(upload_range_start << page_size_log2(), uint32_t(upload_buffer_size), false);""")
 
 # A separate performance hint session for the real Vulkan recording worker.
 # Report task wall duration, not cumulative process CPU or time asleep in cv.
 p="include/rex/graphics/vulkan/command_processor.h"
 once(p,"#include <pthread.h>","""#include <pthread.h>
 #include <android/performance_hint.h>
+#include <rex/logging.h>
 #include <dlfcn.h>
 #include <cstdlib>
 #include <cstring>
