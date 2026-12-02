@@ -5,11 +5,11 @@ android {
     compileSdk 35
     ndkVersion '28.2.13676358'
     defaultConfig {
-        applicationId 'com.recvx.android.mobile0301'
+        applicationId 'com.recvx.android.mobile0302'
         minSdk 26
         targetSdk 35
-        versionCode 32
-        versionName '0.3.1-spirv-layout-hotfix2'
+        versionCode 33
+        versionName '0.3.2-native-memory-preview'
         ndk { abiFilters 'arm64-v8a' }
     }
     sourceSets {
