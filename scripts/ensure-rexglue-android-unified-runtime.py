@@ -274,6 +274,20 @@ inline Result Aux(bool inherited_worker=false) {
   if(CPU_COUNT(&wanted)<2) return {};
   return ApplyMask(wanted,m.max_khz);
 }
+inline Result Background() {
+  cpu_set_t allowed{};
+  if(sched_getaffinity(0,sizeof(allowed),&allowed)!=0) return {};
+  cpu_set_t leader{};
+  if(sched_getaffinity(getpid(),sizeof(leader),&leader)==0 && CPU_COUNT(&leader)>CPU_COUNT(&allowed))
+    allowed=leader;
+  const Masks m=Select(allowed);
+  if(!CPU_COUNT(&m.fast)) return {};
+  cpu_set_t wanted=allowed;
+  for(int i=0;i<CPU_SETSIZE;++i) if(CPU_ISSET(i,&m.fast)) CPU_CLR(i,&wanted);
+  if(!CPU_COUNT(&wanted)) wanted=m.secondary;
+  if(!CPU_COUNT(&wanted)) return {};
+  return ApplyMask(wanted,m.max_khz);
+}
 }
 #endif
 """)
@@ -369,6 +383,7 @@ if "#include <future>" not in s:
     if "#pragma once" not in s: raise SystemExit("Missing pipeline header pragma")
     file.write_text(s.replace("#pragma once","#pragma once\n#include <future>",1))
 p="src/graphics/vulkan/pipeline_cache.cpp"
+once(p,"#include <cstring>","#include <cstring>\n#include <rex/recvx_mobile_roles.h>")
 once(p,"void VulkanPipelineCache::RecvXSaveDriverCache() {","""void VulkanPipelineCache::RecvXWaitDriverCacheWriter() {
   if (!recvx_cache_writer_.valid()) return;
   try { recvx_cache_writer_.get(); }
@@ -394,6 +409,8 @@ once(p,"""  auto temp = recvx_driver_cache_path_;
     REXGPU_INFO("RECVX PERF: native_pipeline_cache_saved_bytes={}", size);
   }""","""  const auto path = recvx_driver_cache_path_;
   auto write = [path, blob=std::move(blob), size, final_save]() {
+    if (!final_save && recvx_mobile::Flag("RECVX_MOBILE_ROLE_SCHED"))
+      (void)recvx_mobile::Background();
     auto temp=path;
     temp += ".tmp";
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
