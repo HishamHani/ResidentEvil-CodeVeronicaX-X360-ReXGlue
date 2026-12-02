@@ -39,7 +39,7 @@ public final class LauncherActivity extends Activity {
         TextView brand=new TextView(this);brand.setText("RECVX   /   ANDROID");brand.setTextColor(0xffdfbc72);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
         LinearLayout home=page(), graphics=page(), performance=page(), controls=page(), diagnostics=page();
         LinearLayout column=home;
-        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.3.0 • Mobile Renderer");
+        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.3.1 • Streaming Renderer");
         TextView title = new TextView(this);
         title.setText("RESIDENT EVIL\nCODE: Veronica X");
         title.setTextColor(0xffdfbc72); title.setTextSize(28);title.setTypeface(null,Typeface.BOLD);
@@ -147,6 +147,8 @@ public final class LauncherActivity extends Activity {
         CheckBox nativeVerify=option(column,"native_renderer_verify","Verify native pipeline state against original (diagnostic)",false);
         CheckBox dynamicUbo=option(column,"dynamic_ubo","Dynamic uniform descriptors (new fast path)",true);
         CheckBox disableToasts=option(column,"disable_desktop_toasts","Suppress desktop achievement popups (reduce repeated presentation)",true);
+        CheckBox streamRecord=option(column,"stream_record","Streaming Vulkan recording (experimental; 256 KiB chunks)",false);
+        CheckBox tileGuard=option(column,"tile_split_guard","Preserve active render pass at optional splits (experimental)",false);
         CheckBox parallelRecord=option(column,"async_record","Parallel Vulkan recording + submit (midframe preview)",true);
         CheckBox splitRecord=option(column,"record_split_2048","2048-draw split for parallel A/B test",true);
         CheckBox submitWorker=option(column,"async_submit_worker","Async midframe queue submission (experimental)",false);
@@ -170,10 +172,11 @@ public final class LauncherActivity extends Activity {
         Spinner workers=choice(column,"workers","Pipeline worker count",new String[]{"Preset default","Automatic","2 workers","4 workers","5 workers"},0);
         Spinner budget=choice(column,"texture_budget","Texture cache budget (soft / hard)",new String[]{"384 / 768 MB (default)","512 / 1024 MB","768 / 1536 MB"},0);
         Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (4x eligible textures)","Original guest filtering (no override)","Disable anisotropy (lower quality)"},0);
-        Button recommended=new Button(this);recommended.setText("Restore recommended 0.3.0 profile");
+        Button recommended=new Button(this);recommended.setText("Restore recommended 0.3.1 profile");
         column.addView(recommended);
         recommended.setOnClickListener(v->{
             mode.setSelection(25);
+            streamRecord.setChecked(false);tileGuard.setChecked(false);
             parallelRecord.setChecked(true);splitRecord.setChecked(true);
             nativeRenderer.setChecked(true);material.setChecked(true);dynamicUbo.setChecked(true);
             prime.setChecked(true);cpuFast.setChecked(true);affinity.setChecked(false);
@@ -190,7 +193,7 @@ public final class LauncherActivity extends Activity {
             quickPoll.setChecked(false);memexport.setChecked(true);memexportEnabled.setChecked(true);
             pageRefresh.setChecked(true);depth.setChecked(false);budget.setSelection(0);aniso.setSelection(0);
             getSharedPreferences("perf",0).edit().putInt("mode",25).putBoolean("profile_draws",false).apply();
-            Toast.makeText(this,"Recommended 0.3.0 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,"Recommended 0.3.1 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
         });
         reference.setOnClickListener(v->{
             mode.setSelection(21);adpf.setChecked(true);idle.setChecked(true);
@@ -199,7 +202,7 @@ public final class LauncherActivity extends Activity {
             preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
             sparse.setChecked(false);dense.setChecked(true);resolve.setSelection(1);memexport.setChecked(true);
             budget.setSelection(0);pageRefresh.setChecked(true);memexportEnabled.setChecked(true);aniso.setSelection(1);
-            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);parallelRecord.setChecked(false);splitRecord.setChecked(false);pm4Bulk.setChecked(false);primitiveFast.setChecked(false);rtFast.setChecked(false);resolveLegacy.setChecked(false);spirvOpt.setChecked(false);threadProfile.setChecked(false);nativeRenderer.setChecked(true);nativeVerify.setChecked(false);material.setChecked(true);materialVerify.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
+            uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);streamRecord.setChecked(false);tileGuard.setChecked(false);parallelRecord.setChecked(false);splitRecord.setChecked(false);pm4Bulk.setChecked(false);primitiveFast.setChecked(false);rtFast.setChecked(false);resolveLegacy.setChecked(false);spirvOpt.setChecked(false);threadProfile.setChecked(false);nativeRenderer.setChecked(true);nativeVerify.setChecked(false);material.setChecked(true);materialVerify.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
             Toast.makeText(this,"Reference profile: Fast Readbacks + dense memory. UMA is a separate synchronized test. System/Turnip and max clocks remain your choice.",Toast.LENGTH_LONG).show();
         });
         TextView info=new TextView(this); info.setText("Recommended: Mode 25 with independent 2048-draw split and parallel recording. Disable the split override to use the selected mode threshold. No forced splits may be faster on tiled GPUs. ADPF and affinity are device-dependent; revert individual switches if performance worsens. Guest clocks and resolution are unchanged."); info.setTextColor(0xffbcbcbc);column.addView(info);
@@ -218,9 +221,10 @@ public final class LauncherActivity extends Activity {
                 .putExtra("async_shaders",async.isChecked()).putExtra("shader_cache",cache.isChecked())
                 .putExtra("native_pipeline_cache",nativeCache.isChecked())
                 .putExtra("immutable_uniform_cache",uniformCache.isChecked())
-                .putExtra("async_record",parallelRecord.isChecked()).putExtra("record_split_2048",splitRecord.isChecked())
-                .putExtra("async_submit_worker",submitWorker.isChecked()&&!parallelRecord.isChecked())
-                .putExtra("direct_upload",directUpload.isChecked())
+                .putExtra("stream_record",streamRecord.isChecked()).putExtra("tile_split_guard",tileGuard.isChecked())
+                .putExtra("async_record",parallelRecord.isChecked()&&!streamRecord.isChecked()).putExtra("record_split_2048",splitRecord.isChecked())
+                .putExtra("async_submit_worker",submitWorker.isChecked()&&!parallelRecord.isChecked()&&!streamRecord.isChecked())
+                .putExtra("direct_upload",directUpload.isChecked()&&!streamRecord.isChecked())
                 .putExtra("cpu_constant_fastpath",cpuFast.isChecked())
                 .putExtra("native_material",material.isChecked()).putExtra("native_material_verify",materialVerify.isChecked())
                 .putExtra("pm4_bulk",pm4Bulk.isChecked()).putExtra("primitive_fast",primitiveFast.isChecked())
