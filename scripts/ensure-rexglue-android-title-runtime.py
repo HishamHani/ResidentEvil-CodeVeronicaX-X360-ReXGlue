@@ -207,4 +207,47 @@ once(p,"        function_dispatcher_->Execute(worker_thread_->thread_state(), cl
           }
         }
 #endif""")
-print("RECVX title runtime: file offsets, read history, audio queue and callback profiling")
+# UI already waits on SDL events; profile rendering instead of inserting sleeps.
+p="src/ui/windowed_app_context_sdl.cpp"
+once(p,"#include <cstdlib>","""#include <cstdlib>
+#include <chrono>
+#if REX_PLATFORM_ANDROID
+#include <time.h>
+#endif""")
+once(p,"namespace rex::ui {","""REXCVAR_DEFINE_BOOL(recvx_present_profile, false, "UI",
+                    "Measure SDL paint callback CPU and wall time")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+namespace rex::ui {""")
+once(p,"    if (WindowSDL* window = GetWindow(event.user.windowID)) {\n      window->HandlePaintEvent();\n    }","""    if (WindowSDL* window = GetWindow(event.user.windowID)) {
+#if REX_PLATFORM_ANDROID
+      const bool profile = REXCVAR_GET(recvx_present_profile);
+      static thread_local uint64_t paints = 0;
+      static thread_local double cpu_ms = 0, wall_ms = 0;
+      static thread_local auto window_start = std::chrono::steady_clock::now();
+      auto cpu_now = [] {
+        timespec ts{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+        return double(ts.tv_sec) * 1000.0 + double(ts.tv_nsec) / 1000000.0;
+      };
+      auto start = std::chrono::steady_clock::time_point{};
+      double cpu_start = 0;
+      if (profile) { start = std::chrono::steady_clock::now(); cpu_start = cpu_now(); }
+#endif
+      window->HandlePaintEvent();
+#if REX_PLATFORM_ANDROID
+      if (profile) {
+        const auto now = std::chrono::steady_clock::now();
+        ++paints;
+        cpu_ms += cpu_now() - cpu_start;
+        wall_ms += std::chrono::duration<double, std::milli>(now - start).count();
+        if (now - window_start >= std::chrono::seconds(5)) {
+          REXLOG_INFO("RECVX PERF: sdl_paint_calls={} sdl_paint_cpu_ms={:.2f} sdl_paint_wall_ms={:.2f} window_ms={:.2f}",
+                      paints, cpu_ms, wall_ms,
+                      std::chrono::duration<double, std::milli>(now - window_start).count());
+          paints = 0; cpu_ms = wall_ms = 0; window_start = now;
+        }
+      }
+#endif
+    }""")
+print("RECVX title runtime: file offsets, read history, audio queue, audio/present profiling")
+
