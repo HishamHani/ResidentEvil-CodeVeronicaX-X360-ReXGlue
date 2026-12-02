@@ -251,7 +251,7 @@ public final class GameActivity extends SDLActivity {
             "--recvx_native_rt_fast="+getIntent().getBooleanExtra("native_rt_fast",false),
             "--recvx_resolve_profile="+getIntent().getBooleanExtra("profile_draws",false),
             "--recvx_resolve_legacy_dump="+getIntent().getBooleanExtra("resolve_legacy_dump",false),
-            "--recvx_spirv_opt="+getIntent().getBooleanExtra("spirv_opt",false),
+            "--recvx_spirv_opt="+getIntent().getBooleanExtra("spirv_opt",true),
             "--recvx_thread_profile="+getIntent().getBooleanExtra("thread_profile",false),
             "--recvx_native_material="+getIntent().getBooleanExtra("native_material",true),
             "--recvx_native_material_verify="+getIntent().getBooleanExtra("native_material_verify",false),
