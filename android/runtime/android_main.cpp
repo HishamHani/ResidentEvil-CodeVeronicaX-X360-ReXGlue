@@ -93,6 +93,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
         {"--recvx-mobile-affinity-audit=", "RECVX_MOBILE_AFFINITY_AUDIT"},
         {"--recvx-mobile-idle=", "RECVX_MOBILE_IDLE"},
         {"--recvx-mobile-affinity=", "RECVX_MOBILE_AFFINITY"},
+        {"--recvx-mobile-role-sched=", "RECVX_MOBILE_ROLE_SCHED"},
         {"--recvx-mobile-prime=", "RECVX_MOBILE_PRIME"}};
     for (const auto& option : mobile_switches) setenv(option.second, "false", 1);
     std::string driver_dir, driver_name, driver_hooks;
