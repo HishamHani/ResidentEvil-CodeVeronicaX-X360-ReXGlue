@@ -163,6 +163,9 @@ if(REXGLUE_USE_VULKAN)
 p="src/graphics/vulkan/shader.cpp"
 once(p,"#include <cstdint>","""#include <cstdint>
 #include <vector>
+#include <algorithm>
+#include <cstring>
+#include <string>
 #include <rex/cvar.h>
 #if defined(RECVX_HAVE_SPIRV_OPT)
 #include <spirv-tools/optimizer.hpp>
@@ -176,35 +179,73 @@ once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->dev
   if (REXCVAR_GET(recvx_spirv_opt) && shader_module_create_info.codeSize >= 20 &&
       shader_module_create_info.codeSize % sizeof(uint32_t) == 0) {
     const uint32_t version = shader_module_create_info.pCode[1];
+    const auto* original_code = shader_module_create_info.pCode;
+    const size_t original_bytes = shader_module_create_info.codeSize;
+    const size_t words = original_bytes / sizeof(uint32_t);
     const spv_target_env env = version <= 0x00010000 ? SPV_ENV_VULKAN_1_0 :
         version <= 0x00010300 ? SPV_ENV_VULKAN_1_1 :
-        version <= 0x00010400 ? SPV_ENV_VULKAN_1_1_SPIRV_1_4 : SPV_ENV_VULKAN_1_2;
-    spvtools::Optimizer optimizer(env);
-    optimizer.RegisterPass(spvtools::CreateRemoveDuplicatesPass());
-    optimizer.RegisterPass(spvtools::CreateDeadBranchElimPass());
-    optimizer.RegisterPass(spvtools::CreateSimplificationPass());
-    spvtools::OptimizerOptions options;
-    options.set_run_validator(true);
-    options.set_preserve_bindings(true);
-    if (version <= 0x00010500 &&
-        optimizer.Run(shader_module_create_info.pCode,
-                      shader_module_create_info.codeSize / sizeof(uint32_t), &optimized, options) &&
-        !optimized.empty() &&
-        spvtools::SpirvTools(env).Validate(optimized.data(), optimized.size())) {
-      auto original = shader_module_create_info.codeSize;
-      shader_module_create_info.codeSize = optimized.size() * sizeof(uint32_t);
-      shader_module_create_info.pCode = optimized.data();
-      if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->device(),
-            &shader_module_create_info, nullptr, &shader_module_) == VK_SUCCESS) {
-        REXGPU_INFO("RECVX PERF: spirv_opt_bytes_before={} after={}", original,
-                    shader_module_create_info.codeSize);
-        return shader_module_;
+        version <= 0x00010400 ? SPV_ENV_VULKAN_1_1_SPIRV_1_4 :
+        version <= 0x00010500 ? SPV_ENV_VULKAN_1_2 : SPV_ENV_VULKAN_1_3;
+    const char* stage = "header";
+    std::string diagnostic;
+    size_t diagnostic_word = 0;
+    auto consumer = [&](spv_message_level_t level, const char*, const spv_position_t& pos,
+                        const char* message) {
+      if (level <= SPV_MSG_ERROR && diagnostic.empty()) {
+        diagnostic_word = pos.index;
+        if (message) diagnostic.assign(message, std::min<size_t>(std::strlen(message), 512));
       }
-      shader_module_ = VK_NULL_HANDLE;
-      shader_module_create_info.codeSize = translated_binary().size();
-      shader_module_create_info.pCode = reinterpret_cast<const uint32_t*>(translated_binary().data());
+    };
+    if (original_code[0] == 0x07230203 && version >= 0x00010000 && version <= 0x00010600) {
+      spvtools::SpirvTools validator(env);
+      validator.SetMessageConsumer(consumer);
+      stage = "input_validation";
+      if (validator.Validate(original_code, words)) {
+        stage = "optimizer";
+        spvtools::Optimizer optimizer(env);
+        optimizer.SetMessageConsumer(consumer);
+        // Conservative passes: no interface elimination, fast math or remapping.
+        optimizer.RegisterPass(spvtools::CreateRemoveDuplicatesPass());
+        optimizer.RegisterPass(spvtools::CreateDeadBranchElimPass());
+        optimizer.RegisterPass(spvtools::CreateSimplificationPass());
+        spvtools::OptimizerOptions options;
+        options.set_run_validator(true);
+        options.set_preserve_bindings(true);
+        if (optimizer.Run(original_code, words, &optimized, options) && !optimized.empty()) {
+          stage = "output_validation";
+          if (validator.Validate(optimized.data(), optimized.size())) {
+            if (optimized.size() == words &&
+                std::equal(optimized.begin(), optimized.end(), original_code)) {
+              stage = "unchanged";
+            } else {
+              stage = "vkCreateShaderModule";
+              shader_module_create_info.codeSize = optimized.size() * sizeof(uint32_t);
+              shader_module_create_info.pCode = optimized.data();
+              const VkResult result = vulkan_device->functions().vkCreateShaderModule(
+                  vulkan_device->device(), &shader_module_create_info, nullptr, &shader_module_);
+              if (result == VK_SUCCESS) {
+                REXGPU_INFO("RECVX PERF: spirv_opt_bytes_before={} after={} shader={:016X} modification={:016X}",
+                            original_bytes, shader_module_create_info.codeSize,
+                            shader().ucode_data_hash(), modification());
+                return shader_module_;
+              }
+              diagnostic = std::to_string(int(result));
+              shader_module_ = VK_NULL_HANDLE;
+              shader_module_create_info.codeSize = original_bytes;
+              shader_module_create_info.pCode = original_code;
+            }
+          }
+        }
+      }
     }
-    REXGPU_INFO("RECVX PERF: spirv_opt_fallback=true");
+    if (std::strcmp(stage, "unchanged") == 0) {
+      REXGPU_INFO("RECVX PERF: spirv_opt_unchanged=true shader={:016X} modification={:016X}",
+                  shader().ucode_data_hash(), modification());
+    } else {
+      REXGPU_INFO("RECVX PERF: spirv_opt_fallback=true stage={} version={:08X} env={} word={} shader={:016X} modification={:016X} reason={}",
+                  stage, version, int(env), diagnostic_word, shader().ucode_data_hash(),
+                  modification(), diagnostic.empty() ? "no diagnostic" : diagnostic);
+    }
   }
 #else
   if (REXCVAR_GET(recvx_spirv_opt)) {
