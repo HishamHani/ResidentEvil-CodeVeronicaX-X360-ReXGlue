@@ -1,0 +1,19 @@
+# RECVX 0.3.1 Streaming Renderer Preview
+
+Independent implementation informed by RE6 Recomp 0.1.14 archive supplied by the user. Reference: runtime/src/nnsdk/nvn/vk_defer.cpp (incremental recording), executor.cpp lines 1693–1735 (tiler options), runtime/recompiler/spirv_opt.cpp (validation and conservative interfaces). RE6 GPL-3 source is not copied. Xenos ownership and barriers differ from NVN.
+
+## Changes
+- Experimental Streaming Vulkan recording: one outstanding worker task, copies a complete suffix from the original owning deferred stream at completed draw boundaries after 256 KiB of new commands. A reserved writable Vulkan command pool records chunks into the SAME primary command buffer, no chunk-driven vkQueueSubmit or render-pass close. Never blocks just to queue a chunk; finalization drains, records remaining suffix, and submits in original order. Full original stream retained so failure before submit can reset and replay. This prototype is not RE6's zero-copy chunk queue: it retains the full stream and copies chunks. Vulkan object/descriptor lifetimes and driver compatibility still require validation. Timestamp-enabled sessions bypass early recording. Streaming selection disables the previous midframe worker and Direct Upload via launcher/runtime flags.
+- Experimental tile split guard: delay optional split while active render pass until twice selected threshold. Original safety checks remain; explicit synchronization, readbacks and final swaps unchanged. This is NOT a deferred-clear, attachment STORE_OP or EDRAM redesign.
+- SPIR-V: detailed reason, stage, version, target environment, shader hash and modification logged. Validate input/output, keep conservative passes and original shader fallback. Identical output logged separately. Adds SPIR-V 1.6 environment handling. No blind stripping of interface operands; no persistent optimized shader cache yet. Correct root cause not established until diagnostic output.
+- Metrics: stream_chunks/frame, stream_bytes/frame, stream_worker_ms/frame, stream_wait_ms/frame, stream_finalized, stream_fallbacks, tile_splits_deferred. Last two counts per sample window, not percentages.
+- Preserve UI1 and 0.3.0 recommended defaults. New streaming and tile guard default OFF until validated. SPIR-V default OFF. Existing 2048 split can be turned off to restore Mode 25's 4096 threshold. Separate package com.recvx.android.mobile0301, version code 30. Existing installs and their saves/caches remain separate.
+
+## Test gate
+1. Baseline: Mode 25, 2048 split ON, parallel recording ON, streaming/tile guard OFF. Warm caches, repeat same scene.
+2. Enable Streaming, keep 2048 split ON and tile guard OFF. Parallel/old async and Direct Upload are suppressed by runtime. Compare chunks, wait, FPS and correctness. No GPU timestamps for streaming trial.
+3. If stable, enable tile guard separately. Compare queue submits, FPS, visuals. At 2048, guard may delay split up to 4096 draws when pass remains active; safety may delay further. Then compare 4096 split separately.
+4. SPIR-V diagnostic run separately with Streaming OFF, opt ON. Report stage/reason and successful/unchanged outputs. Do not enable permanently until correct.
+5. Validate Vulkan lifetime/descriptor rules, save/load, transitions, repeated launch/exit and gameplay. Use original path if any corruption, hangs or GPU loss.
+
+Static literal anchor simulation verified 17 new streaming transformations, 5 relevant native-GPU transforms and 11 previous parallel-record transformations on pinned SDK. Pool allocation extraction anchor separately verified. Not a real build or runtime test; no FPS improvement or stability claim. Remaining: actual NDK build and Vulkan validation, optimized shader persistent cache, deferred clears and store-op tracking, triple-buffered GPU resources, multi-thread ADPF and Disc Read Error.
