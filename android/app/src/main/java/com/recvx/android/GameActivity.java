@@ -269,6 +269,7 @@ public final class GameActivity extends SDLActivity {
             "--recvx_fold_clear="+getIntent().getBooleanExtra("fold_clear",true),
             "--recvx_io_offsets="+getIntent().getBooleanExtra("io_offsets",true),
             "--recvx_io_history="+getIntent().getBooleanExtra("io_history",true),
+            "--recvx_io_alias_recovery="+getIntent().getBooleanExtra("io_alias_recovery",false),
             "--recvx_audio_short_lock="+getIntent().getBooleanExtra("audio_short_lock",true),
             "--recvx_audio_profile="+getIntent().getBooleanExtra("audio_profile",false),
             "--recvx_present_profile="+getIntent().getBooleanExtra("present_profile",false),
@@ -324,6 +325,7 @@ public final class GameActivity extends SDLActivity {
             "--recvx-mobile-affinity-audit="+getIntent().getBooleanExtra("affinity_audit",true),
             "--recvx-mobile-idle="+getIntent().getBooleanExtra("adaptive_idle",true),
             "--recvx-mobile-affinity="+getIntent().getBooleanExtra("gpu_affinity",false),
+            "--recvx-mobile-role-sched="+getIntent().getBooleanExtra("role_sched",true),
             "--recvx-mobile-prime="+getIntent().getBooleanExtra("gpu_prime_core",true)};
         writeSessionSettings(args);
         return args;
