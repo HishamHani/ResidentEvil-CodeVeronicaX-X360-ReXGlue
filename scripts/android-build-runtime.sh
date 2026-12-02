@@ -27,6 +27,7 @@ if [[ "${1:-}" == "--with-game" ]]; then
   python3 scripts/ensure-rexglue-android-native-gpu.py "$sdk"
   python3 scripts/ensure-rexglue-android-parallel-record.py "$sdk"
   python3 scripts/ensure-rexglue-android-streaming.py "$sdk"
+  python3 scripts/ensure-rexglue-android-memory-scheduling.py "$sdk"
 fi
 tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 mkdir -p "$out"
