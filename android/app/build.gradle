@@ -5,11 +5,11 @@ android {
     compileSdk 35
     ndkVersion '28.2.13676358'
     defaultConfig {
-        applicationId 'com.recvx.android.mobile0300'
+        applicationId 'com.recvx.android.mobile0301'
         minSdk 26
         targetSdk 35
-        versionCode 29
-        versionName '0.3.0-mobile-renderer-preview2'
+        versionCode 30
+        versionName '0.3.1-streaming-preview'
         ndk { abiFilters 'arm64-v8a' }
     }
     sourceSets {
