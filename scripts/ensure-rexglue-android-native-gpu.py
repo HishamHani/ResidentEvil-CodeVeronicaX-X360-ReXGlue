@@ -197,10 +197,22 @@ once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->dev
       }
     };
     if (original_code[0] == 0x07230203 && version >= 0x00010000 && version <= 0x00010600) {
+      // Mirror features actually enabled on the logical Vulkan device.
+      // Uniform offsets and shader ABI remain untouched.
+      const auto& props = vulkan_device->properties();
+      spvtools::ValidatorOptions validation_options;
+      validation_options.SetUniformBufferStandardLayout(props.uniformBufferStandardLayout);
+      validation_options.SetScalarBlockLayout(props.scalarBlockLayout);
       spvtools::SpirvTools validator(env);
       validator.SetMessageConsumer(consumer);
+      static const bool logged_layout = [&] {
+        REXGPU_INFO("RECVX PERF: spirv_opt_layout uniform_standard={} scalar_block={}",
+                    props.uniformBufferStandardLayout, props.scalarBlockLayout);
+        return true;
+      }();
+      (void)logged_layout;
       stage = "input_validation";
-      if (validator.Validate(original_code, words)) {
+      if (validator.Validate(original_code, words, validation_options)) {
         stage = "optimizer";
         spvtools::Optimizer optimizer(env);
         optimizer.SetMessageConsumer(consumer);
@@ -210,10 +222,11 @@ once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->dev
         optimizer.RegisterPass(spvtools::CreateSimplificationPass());
         spvtools::OptimizerOptions options;
         options.set_run_validator(true);
+        options.set_validator_options(validation_options);
         options.set_preserve_bindings(true);
         if (optimizer.Run(original_code, words, &optimized, options) && !optimized.empty()) {
           stage = "output_validation";
-          if (validator.Validate(optimized.data(), optimized.size())) {
+          if (validator.Validate(optimized.data(), optimized.size(), validation_options)) {
             if (optimized.size() == words &&
                 std::equal(optimized.begin(), optimized.end(), original_code)) {
               stage = "unchanged";
