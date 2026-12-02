@@ -28,7 +28,7 @@ bool turbo_requested = false;
 using SetTurbo = void (*)(bool);
 SetTurbo turbo_function = nullptr;
 void* turbo_library = nullptr;
-int SetTurboLocked(bool enable) {
+int SetTurboLocked(bool enable, bool reassert = false) {
     if (!enable) {
         if (turbo_requested && turbo_function) {
             turbo_function(false);
@@ -38,7 +38,7 @@ int SetTurboLocked(bool enable) {
         return 0;
     }
     if (!turbo_game_live) return 0;
-    if (turbo_requested) return 1;
+    if (turbo_requested && !reassert) return 1;
     if (!turbo_library) turbo_library = dlopen("libadrenotools.so", RTLD_NOW | RTLD_LOCAL);
     if (!turbo_library) return -1;
     if (!turbo_function)
@@ -62,9 +62,9 @@ struct GpuTurboSession {
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_recvx_android_GameActivity_nativeSetGpuTurbo(JNIEnv*, jclass, jboolean enable) {
+Java_com_recvx_android_GameActivity_nativeSetGpuTurbo(JNIEnv*, jclass, jboolean enable, jboolean reassert) {
     std::lock_guard<std::mutex> lock(turbo_mutex);
-    return SetTurboLocked(enable == JNI_TRUE);
+    return SetTurboLocked(enable == JNI_TRUE, reassert == JNI_TRUE);
 }
 
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
