@@ -166,11 +166,22 @@ once(p,"#include <cstdint>","""#include <cstdint>
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <array>
 #include <rex/cvar.h>
 #if defined(RECVX_HAVE_SPIRV_OPT)
 #include <spirv-tools/optimizer.hpp>
 #endif
 
+REXCVAR_DEFINE_BOOL(recvx_spirv_persistent, false, "GPU/Vulkan",
+                    "Cache validated optimized modules in a bounded driver-private cache")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(recvx_spirv_advanced, false, "GPU/Vulkan",
+                    "Optional additional conservative SPIR-V control flow and memory passes")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(recvx_spirv_opt, false, "GPU/Vulkan",
                     "Optional conservative SPIR-V optimization with validation")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);""")
@@ -186,6 +197,68 @@ once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->dev
         version <= 0x00010300 ? SPV_ENV_VULKAN_1_1 :
         version <= 0x00010400 ? SPV_ENV_VULKAN_1_1_SPIRV_1_4 :
         version <= 0x00010500 ? SPV_ENV_VULKAN_1_2 : SPV_ENV_VULKAN_1_3;
+    // Fixed-slot disk cache: exact original module and option tag must match.
+    // Store the original bytes as a collision guard; validate cached output.
+    // No guest memory or driver-native binary is read from another title/driver.
+    const bool advanced = REXCVAR_GET(recvx_spirv_advanced);
+    const char* cache_root = std::getenv("RECVX_RT_CACHE_ROOT");
+    const bool cache_enabled = REXCVAR_GET(recvx_spirv_persistent) && cache_root && *cache_root;
+    const auto hash_words = [](const uint32_t* data, size_t count) {
+      uint64_t hash = 14695981039346656037ULL;
+      for (size_t i = 0; i < count; ++i) {
+        hash ^= uint64_t(data[i]);
+        hash *= 1099511628211ULL;
+      }
+      return hash;
+    };
+    const auto& device_props = vulkan_device->properties();
+    const uint64_t cache_tag = 0x03020001ULL |
+        (uint64_t(advanced) << 32) |
+        (uint64_t(device_props.uniformBufferStandardLayout) << 33) |
+        (uint64_t(device_props.scalarBlockLayout) << 34) |
+        (uint64_t(uint32_t(env)) << 40);
+    constexpr size_t max_words = 65536;
+    static std::mutex cache_mutex;
+    std::filesystem::path cache_path;
+    if (cache_enabled && words <= max_words) {
+      cache_path = std::filesystem::path(cache_root) / "spirv-optimized-v1" /
+          (std::to_string(hash_words(original_code, words) % 512) + ".bin");
+    }
+    auto read_optimized = [&]() {
+      if (cache_path.empty()) return false;
+      std::lock_guard<std::mutex> lock(cache_mutex);
+      std::ifstream in(cache_path, std::ios::binary);
+      std::array<uint64_t, 4> h{};
+      if (!in.read(reinterpret_cast<char*>(h.data()), sizeof(h)) ||
+          h[0] != cache_tag || h[1] != words || h[2] < 5 || h[2] > max_words) return false;
+      std::vector<uint32_t> original(words);
+      if (!in.read(reinterpret_cast<char*>(original.data()), original_bytes) ||
+          !std::equal(original.begin(), original.end(), original_code)) return false;
+      optimized.resize(size_t(h[2]));
+      if (!in.read(reinterpret_cast<char*>(optimized.data()), optimized.size() * sizeof(uint32_t)) ||
+          hash_words(optimized.data(), optimized.size()) != h[3]) {
+        optimized.clear();
+        return false;
+      }
+      return true;
+    };
+    auto save_optimized = [&]() {
+      if (cache_path.empty() || optimized.size() > max_words) return;
+      std::lock_guard<std::mutex> lock(cache_mutex);
+      std::error_code ec;
+      std::filesystem::create_directories(cache_path.parent_path(), ec);
+      if (ec) return;
+      auto temp = cache_path; temp += ".tmp";
+      std::array<uint64_t, 4> h{cache_tag, words, optimized.size(),
+                                hash_words(optimized.data(), optimized.size())};
+      std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+      out.write(reinterpret_cast<const char*>(h.data()), sizeof(h));
+      out.write(reinterpret_cast<const char*>(original_code), original_bytes);
+      out.write(reinterpret_cast<const char*>(optimized.data()), optimized.size() * sizeof(uint32_t));
+      out.close();
+      if (out) std::filesystem::rename(temp, cache_path, ec);
+      if (!out || ec) std::filesystem::remove(temp, ec);
+    };
     const char* stage = "header";
     std::string diagnostic;
     size_t diagnostic_word = 0;
@@ -212,7 +285,25 @@ once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->dev
       }();
       (void)logged_layout;
       stage = "input_validation";
+      // A cache hit still validates the exact source and resulting module.
       if (validator.Validate(original_code, words, validation_options)) {
+        if (read_optimized()) {
+          if (validator.Validate(optimized.data(), optimized.size(), validation_options)) {
+            shader_module_create_info.codeSize = optimized.size() * sizeof(uint32_t);
+            shader_module_create_info.pCode = optimized.data();
+            if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->device(),
+                &shader_module_create_info, nullptr, &shader_module_) == VK_SUCCESS) {
+              REXGPU_INFO("RECVX PERF: spirv_opt_disk_hit=true shader={:016X} modification={:016X}",
+                          shader().ucode_data_hash(), modification());
+              return shader_module_;
+            }
+            shader_module_ = VK_NULL_HANDLE;
+            shader_module_create_info.codeSize = original_bytes;
+            shader_module_create_info.pCode = original_code;
+          }
+          optimized.clear();
+          diagnostic.clear();
+        }
         stage = "optimizer";
         spvtools::Optimizer optimizer(env);
         optimizer.SetMessageConsumer(consumer);
@@ -220,6 +311,14 @@ once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->dev
         optimizer.RegisterPass(spvtools::CreateRemoveDuplicatesPass());
         optimizer.RegisterPass(spvtools::CreateDeadBranchElimPass());
         optimizer.RegisterPass(spvtools::CreateSimplificationPass());
+        if (advanced) {
+          optimizer.RegisterPass(spvtools::CreateEliminateDeadFunctionsPass());
+          optimizer.RegisterPass(spvtools::CreateLocalSingleBlockLoadStoreElimPass());
+          optimizer.RegisterPass(spvtools::CreateLocalSingleStoreElimPass());
+          optimizer.RegisterPass(spvtools::CreateRedundancyEliminationPass());
+          optimizer.RegisterPass(spvtools::CreateCFGCleanupPass());
+          optimizer.RegisterPass(spvtools::CreateSimplificationPass());
+        }
         spvtools::OptimizerOptions options;
         options.set_run_validator(true);
         options.set_validator_options(validation_options);
@@ -237,6 +336,7 @@ once(p,"  if (vulkan_device->functions().vkCreateShaderModule(vulkan_device->dev
               const VkResult result = vulkan_device->functions().vkCreateShaderModule(
                   vulkan_device->device(), &shader_module_create_info, nullptr, &shader_module_);
               if (result == VK_SUCCESS) {
+                save_optimized();
                 REXGPU_INFO("RECVX PERF: spirv_opt_bytes_before={} after={} shader={:016X} modification={:016X}",
                             original_bytes, shader_module_create_info.codeSize,
                             shader().ucode_data_hash(), modification());
