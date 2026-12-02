@@ -184,7 +184,7 @@ once(p,"  std::filesystem::path recvx_driver_cache_path_;","""  std::filesystem:
 p="src/graphics/vulkan/pipeline_cache.cpp"
 once(p,"  ProcessDeferredPipelineDestructions(false);\n}\n\nvoid VulkanPipelineCache::Shutdown()","""#if REX_PLATFORM_ANDROID
   const uint64_t current = command_processor_.GetCurrentSubmission();
-  if (recvx_driver_cache_ && current >= recvx_driver_cache_checkpoint_ + 900 &&
+  if (recvx_driver_cache_ && current >= recvx_driver_cache_checkpoint_ + (recvx_driver_cache_checkpoint_ ? 900 : 180) &&
       !IsCreatingPipelines()) {
     recvx_driver_cache_checkpoint_ = current;
     RecvXSaveDriverCache();
