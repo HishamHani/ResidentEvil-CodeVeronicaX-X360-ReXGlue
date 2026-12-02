@@ -46,7 +46,7 @@ public final class LauncherActivity extends Activity {
         TextView brand=new TextView(this);brand.setText("RECVX   /   ANDROID");brand.setTextColor(0xffdfbc72);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
         LinearLayout home=page(), graphics=page(), performance=page(), controls=page(), diagnostics=page();
         LinearLayout column=home;
-        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.3.1 • Streaming Renderer");
+        heading(home,"Game library","Native ARM64  •  Vulkan  •  Experimental 0.3.2 • Native Memory");
         TextView title = new TextView(this);
         title.setText("RESIDENT EVIL\nCODE: Veronica X");
         title.setTextColor(0xffdfbc72); title.setTextSize(28);title.setTypeface(null,Typeface.BOLD);
@@ -147,6 +147,12 @@ public final class LauncherActivity extends Activity {
         CheckBox rtFast=option(column,"native_rt_fast","Skip empty render-target transfers",false);
         CheckBox resolveLegacy=option(column,"resolve_legacy_dump","Bypass redundant resolve preflight",false);
         CheckBox spirvOpt=option(column,"spirv_opt","SPIR-V optimization (experimental; validate image)",true);
+        CheckBox shaderDisk=option(column,"spirv_persistent","Persistent validated optimized shader cache",true);
+        CheckBox shaderAdvanced=option(column,"spirv_advanced","Additional SPIR-V optimization passes (experimental)",false);
+        CheckBox tripleStaging=option(column,"triple_staging","Triple-buffered mapped GPU staging (experimental)",true);
+        CheckBox workerHint=option(column,"multi_adpf","ADPF for Vulkan recording worker",true);
+        CheckBox affinityAudit=option(column,"affinity_audit","Audit and restore permitted Prime Core affinity",true);
+        CheckBox foldClear=option(column,"fold_clear","Merge adjacent full color clear into render loadOp",true);
         CheckBox threadProfile=option(column,"thread_profile","Process thread CPU profiling (diagnostic)",false);
         CheckBox nativeRenderer=option(column,"native_renderer","Specialized renderer: exact pipeline dispatch (preview)",true);
         CheckBox material=option(column,"native_material","Specialized sampler/material cache",true);
@@ -179,7 +185,7 @@ public final class LauncherActivity extends Activity {
         Spinner workers=choice(column,"workers","Pipeline worker count",new String[]{"Preset default","Automatic","2 workers","4 workers","5 workers"},0);
         Spinner budget=choice(column,"texture_budget","Texture cache budget (soft / hard)",new String[]{"384 / 768 MB (default)","512 / 1024 MB","768 / 1536 MB"},0);
         Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (4x eligible textures)","Original guest filtering (no override)","Disable anisotropy (lower quality)"},0);
-        Button recommended=new Button(this);recommended.setText("Restore recommended 0.3.1 profile");
+        Button recommended=new Button(this);recommended.setText("Restore recommended 0.3.2 profile");
         column.addView(recommended);
         recommended.setOnClickListener(v->{
             mode.setSelection(25);
@@ -188,6 +194,8 @@ public final class LauncherActivity extends Activity {
             nativeRenderer.setChecked(true);material.setChecked(true);dynamicUbo.setChecked(true);
             prime.setChecked(true);cpuFast.setChecked(true);affinity.setChecked(false);
             submitWorker.setChecked(false);spirvOpt.setChecked(true);
+            shaderDisk.setChecked(true);shaderAdvanced.setChecked(false);tripleStaging.setChecked(true);
+            workerHint.setChecked(true);affinityAudit.setChecked(true);foldClear.setChecked(true);
             directUpload.setChecked(false);dense.setChecked(false);resolve.setSelection(0);
             nativeVerify.setChecked(false);materialVerify.setChecked(false);
             profileDraws.setChecked(false);gpuTimestamps.setChecked(false);threadProfile.setChecked(false);
@@ -200,10 +208,12 @@ public final class LauncherActivity extends Activity {
             quickPoll.setChecked(false);memexport.setChecked(true);memexportEnabled.setChecked(true);
             pageRefresh.setChecked(true);depth.setChecked(false);budget.setSelection(0);aniso.setSelection(0);
             getSharedPreferences("perf",0).edit().putInt("mode",25).putBoolean("profile_draws",false).apply();
-            Toast.makeText(this,"Recommended 0.3.1 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,"Recommended 0.3.2 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
         });
         reference.setOnClickListener(v->{
             mode.setSelection(21);adpf.setChecked(true);idle.setChecked(true);
+            shaderDisk.setChecked(false);shaderAdvanced.setChecked(false);tripleStaging.setChecked(false);
+            workerHint.setChecked(false);affinityAudit.setChecked(false);foldClear.setChecked(false);
             affinity.setChecked(false);prime.setChecked(false);async.setChecked(true);cache.setChecked(true);
             nativeCache.setChecked(true);rtCache.setChecked(true);workers.setSelection(4);
             preloadWorkers.setSelection(4);fifo.setChecked(true);geometry.setChecked(true);
@@ -237,6 +247,9 @@ public final class LauncherActivity extends Activity {
                 .putExtra("pm4_bulk",pm4Bulk.isChecked()).putExtra("primitive_fast",primitiveFast.isChecked())
                 .putExtra("native_rt_fast",rtFast.isChecked()).putExtra("resolve_legacy_dump",resolveLegacy.isChecked())
                 .putExtra("spirv_opt",spirvOpt.isChecked()).putExtra("thread_profile",threadProfile.isChecked())
+                .putExtra("spirv_persistent",shaderDisk.isChecked()).putExtra("spirv_advanced",shaderAdvanced.isChecked())
+                .putExtra("triple_staging",tripleStaging.isChecked()).putExtra("multi_adpf",workerHint.isChecked())
+                .putExtra("affinity_audit",affinityAudit.isChecked()).putExtra("fold_clear",foldClear.isChecked())
                 .putExtra("native_renderer",nativeRenderer.isChecked()).putExtra("native_renderer_verify",nativeVerify.isChecked())
                 .putExtra("dynamic_ubo",dynamicUbo.isChecked())
                 .putExtra("disable_desktop_toasts",disableToasts.isChecked())
