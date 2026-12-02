@@ -194,4 +194,78 @@ once(p,"  ProcessDeferredPipelineDestructions(false);\n}\n\nvoid VulkanPipelineC
 }
 
 void VulkanPipelineCache::Shutdown()""")
-print("RECVX triple staging, worker ADPF, affinity audit and cache checkpoint applied")
+# Fold an immediately following full single-color clear into dynamic rendering
+# begin. No deferred ownership, layout, partial/depth/stencil clear, or reordering.
+# A streamed prefix is immutable, even if the worker already finished.
+p="include/rex/graphics/vulkan/deferred_command_buffer.h"
+once(p,"  void RecvXCopySuffixTo(size_t offset, DeferredCommandBuffer& target) const {\n    target.command_stream_.assign(command_stream_.begin() + offset, command_stream_.end());\n  }","""  void RecvXCopySuffixTo(size_t offset, DeferredCommandBuffer& target) const {
+    target.command_stream_.assign(command_stream_.begin() + offset, command_stream_.end());
+    recvx_frozen_prefix_ = command_stream_.size();
+  }""")
+once(p,"    command_stream_.swap(other.command_stream_);","""    command_stream_.swap(other.command_stream_);
+    std::swap(recvx_last_command_, other.recvx_last_command_);
+    std::swap(recvx_frozen_prefix_, other.recvx_frozen_prefix_);""")
+once(p,"    VkClearAttachment* attachments_arg;\n    VkClearRect* rects_arg;\n    CmdClearAttachmentsEmplace(attachment_count, attachments_arg, rect_count, rects_arg);","""    if (RecvXTryFoldClear(attachment_count, attachments, rect_count, rects)) return;
+    VkClearAttachment* attachments_arg;
+    VkClearRect* rects_arg;
+    CmdClearAttachmentsEmplace(attachment_count, attachments_arg, rect_count, rects_arg);""")
+once(p,"  std::vector<uintmax_t> command_stream_;","""  std::vector<uintmax_t> command_stream_;
+  size_t recvx_last_command_ = SIZE_MAX;
+  mutable size_t recvx_frozen_prefix_ = 0;
+  bool RecvXTryFoldClear(uint32_t attachment_count, const VkClearAttachment* attachments,
+                         uint32_t rect_count, const VkClearRect* rects);""")
+once(p,"#include <vector>","#include <vector>\n#include <utility>")
+p="src/graphics/vulkan/deferred_command_buffer.cpp"
+once(p,"#include <cstring>","""#include <cstring>
+#include <rex/cvar.h>
+#include <rex/logging.h>
+REXCVAR_DEFINE_BOOL(recvx_fold_clear, false, "GPU/Vulkan",
+                    "Fold an adjacent full color clear into dynamic rendering loadOp")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);""")
+once(p,"  command_stream_.clear();","""  command_stream_.clear();
+  recvx_last_command_ = SIZE_MAX;
+  recvx_frozen_prefix_ = 0;""")
+once(p,"  size_t offset = command_stream_.size();","""  size_t offset = command_stream_.size();
+  recvx_last_command_ = offset;""")
+once(p,"void* DeferredCommandBuffer::WriteCommand(Command command, size_t arguments_size_bytes) {","""bool DeferredCommandBuffer::RecvXTryFoldClear(
+    uint32_t attachment_count, const VkClearAttachment* attachments,
+    uint32_t rect_count, const VkClearRect* rects) {
+#if REX_PLATFORM_ANDROID
+  if (!REXCVAR_GET(recvx_fold_clear) || attachment_count != 1 || rect_count != 1 ||
+      attachments[0].aspectMask != VK_IMAGE_ASPECT_COLOR_BIT ||
+      attachments[0].colorAttachment != 0 || recvx_last_command_ >= command_stream_.size() ||
+      recvx_last_command_ < recvx_frozen_prefix_) return false;
+  auto* header = reinterpret_cast<CommandHeader*>(command_stream_.data() + recvx_last_command_);
+  if (header->command != Command::kVkBeginRendering) return false;
+  auto* ptr = reinterpret_cast<uint8_t*>(command_stream_.data() + recvx_last_command_ +
+                                        kCommandHeaderSizeElements);
+  auto& begin = *reinterpret_cast<ArgsVkBeginRendering*>(ptr);
+  if (begin.flags || begin.view_mask || begin.layer_count != 1 ||
+      begin.color_attachment_count != 1 || begin.has_depth_attachment ||
+      begin.has_stencil_attachment) return false;
+  const auto& rect = rects[0];
+  if (rect.baseArrayLayer || rect.layerCount != 1 ||
+      rect.rect.offset.x != begin.render_area.offset.x ||
+      rect.rect.offset.y != begin.render_area.offset.y ||
+      rect.rect.extent.width != begin.render_area.extent.width ||
+      rect.rect.extent.height != begin.render_area.extent.height) return false;
+  auto& attachment = *reinterpret_cast<VkRenderingAttachmentInfo*>(
+      ptr + rex::align(sizeof(ArgsVkBeginRendering), alignof(VkRenderingAttachmentInfo)));
+  if (attachment.pNext || !attachment.imageView ||
+      attachment.resolveMode != VK_RESOLVE_MODE_NONE ||
+      (attachment.loadOp != VK_ATTACHMENT_LOAD_OP_LOAD &&
+       attachment.loadOp != VK_ATTACHMENT_LOAD_OP_DONT_CARE &&
+       attachment.loadOp != VK_ATTACHMENT_LOAD_OP_CLEAR)) return false;
+  attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+  attachment.clearValue = attachments[0].clearValue;
+  static thread_local uint64_t folded = 0;
+  ++folded;
+  if (folded == 1 || folded % 256 == 0)
+    REXGPU_INFO("RECVX PERF: folded_full_color_clears={}", folded);
+  return true;
+#else
+  return false;
+#endif
+}
+void* DeferredCommandBuffer::WriteCommand(Command command, size_t arguments_size_bytes) {""")
+print("RECVX triple staging, worker ADPF, affinity audit, cache checkpoint and clear folding applied")
