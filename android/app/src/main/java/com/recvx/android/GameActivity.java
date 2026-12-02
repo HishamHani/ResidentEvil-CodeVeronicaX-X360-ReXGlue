@@ -131,9 +131,11 @@ public final class GameActivity extends SDLActivity {
     private static native long nativeFrameCount(boolean host);
     // Result: 1 = request sent to void AdrenoTools function (not verified),
     // 0 = native game not ready / no active request, -1 = loader unavailable.
-    private static native int nativeSetGpuTurbo(boolean enabled);
+    private static native int nativeSetGpuTurbo(boolean enabled,boolean reassert);
     private boolean turboRequested, turboResumed, turboSent, turboThermalTrip;
     private int lastTurboResult=Integer.MIN_VALUE;
+    private long turboLastDispatchMs;
+    private int turboReassertSeconds=5;
     private final Handler turboHandler=new Handler(Looper.getMainLooper());
     private void logTurbo(String message){
         String line=System.currentTimeMillis()+" RECVX PERF: gpu_turbo "+message;
@@ -147,8 +149,8 @@ public final class GameActivity extends SDLActivity {
     private void releaseTurbo(String reason){
         if(!turboSent)return;
         int result=-1;
-        try{result=nativeSetGpuTurbo(false);}catch(UnsatisfiedLinkError ignored){}
-        turboSent=false;lastTurboResult=Integer.MIN_VALUE;
+        try{result=nativeSetGpuTurbo(false,false);}catch(UnsatisfiedLinkError ignored){}
+        turboSent=false;lastTurboResult=Integer.MIN_VALUE;turboLastDispatchMs=0;
         logTurbo("release="+reason+" dispatch="+result);
     }
     private final Runnable checkTurbo=new Runnable(){
@@ -168,17 +170,26 @@ public final class GameActivity extends SDLActivity {
                 logTurbo("thermal_status="+thermal+" disabled_until_next_launch");
                 return;
             }
-            if(!turboSent){
+            long now=SystemClock.elapsedRealtime();
+            final long intervalMs=turboReassertSeconds*1000L;
+            final boolean reassert=turboSent && intervalMs>0 && now-turboLastDispatchMs>=intervalMs;
+            if(!turboSent||reassert){
                 int result=-1;
-                try{result=nativeSetGpuTurbo(true);}catch(UnsatisfiedLinkError ignored){}
-                if(result!=lastTurboResult){
-                    logTurbo("enable_dispatch="+result+" thermal_status="+thermal+
-                        " actual_frequency_unverified");lastTurboResult=result;
+                try{result=nativeSetGpuTurbo(true,reassert);}catch(UnsatisfiedLinkError ignored){}
+                if(reassert||result!=lastTurboResult){
+                    logTurbo((reassert?"reassert_dispatch=":"enable_dispatch=")+result+" thermal_status="+thermal+
+                        " interval_s="+turboReassertSeconds+" actual_frequency_unverified");lastTurboResult=result;
                 }
                 turboSent=result==1;
+                if(turboSent)turboLastDispatchMs=SystemClock.elapsedRealtime();
                 if(result<0)return;
             }
-            turboHandler.postDelayed(this,2000);
+            // Keep thermal polling at most two seconds apart, even if the
+            // reassert interval is much longer or disabled.
+            long delay=2000L;
+            if(turboSent&&intervalMs>0)
+                delay=Math.min(delay,Math.max(1L,intervalMs-(SystemClock.elapsedRealtime()-turboLastDispatchMs)));
+            turboHandler.postDelayed(this,delay);
         }
     };
     private void refreshTurbo(){
@@ -322,6 +333,7 @@ public final class GameActivity extends SDLActivity {
         catch(Exception ignored){}
         data.append("Performance mode index: ").append(getIntent().getIntExtra("perf_mode",25)).append('\n');
         data.append("Requested GPU turbo: ").append(getIntent().getBooleanExtra("gpu_turbo",false)).append('\n');
+        data.append("GPU turbo reassert seconds: ").append(Math.max(0,Math.min(30,getIntent().getIntExtra("gpu_turbo_reassert_seconds",5)))).append('\n');
         for(String arg:args){
             if(arg.startsWith("--recvx-direct-game=")){
                 data.append("Direct game folder: ").append(arg.length()>"--recvx-direct-game=".length()).append('\n');continue;
@@ -345,7 +357,8 @@ public final class GameActivity extends SDLActivity {
         setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         super.onCreate(state);
         turboRequested=Build.VERSION.SDK_INT>=29&&getIntent().getBooleanExtra("gpu_turbo",false);
-        if(turboRequested)logTurbo("session_start requested=true");
+        turboReassertSeconds=Math.max(0,Math.min(30,getIntent().getIntExtra("gpu_turbo_reassert_seconds",5)));
+        if(turboRequested)logTurbo("session_start requested=true interval_s="+turboReassertSeconds);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(mLayout==null)return;
         // Apply the requested visible-touch defaults once on this update, then
