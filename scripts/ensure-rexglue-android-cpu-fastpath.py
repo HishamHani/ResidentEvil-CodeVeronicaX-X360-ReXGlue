@@ -44,18 +44,25 @@ once(p,"""      ++recvx_stats.constant_checks;
         uint32_t* dst = register_file_->values + start_index;
         uint32_t i = 0;
         uint32x4_t equal = vdupq_n_u32(UINT32_MAX);
+        const bool skip_same = REXCVAR_GET(recvx_skip_same_constants);
+        uint32_t skipped_words = 0;
         for (; num_registers - i >= 4; i += 4) {
           const uint8x16_t raw = vld1q_u8(reinterpret_cast<const uint8_t*>(base + i));
           const uint32x4_t incoming = vreinterpretq_u32_u8(vrev32q_u8(raw));
-          equal = vandq_u32(equal, vceqq_u32(vld1q_u32(dst + i), incoming));
-          vst1q_u32(dst + i, incoming);
+          const uint32x4_t matches = vceqq_u32(vld1q_u32(dst + i), incoming);
+          equal = vandq_u32(equal, matches);
+          if (skip_same && vminvq_u32(matches) == UINT32_MAX) skipped_words += 4;
+          else vst1q_u32(dst + i, incoming);
         }
         bool unchanged = vminvq_u32(equal) == UINT32_MAX;
         for (; i < num_registers; ++i) {
           const uint32_t incoming = memory::load_and_swap<uint32_t>(base + i);
-          unchanged &= dst[i] == incoming;
-          dst[i] = incoming;
+          const bool same = dst[i] == incoming;
+          unchanged &= same;
+          if (skip_same && same) ++skipped_words;
+          else dst[i] = incoming;
         }
+        recvx_stats.constant_copy_words_avoided += skipped_words;
         recvx_range_copied = true;
         recvx_stats.fused_register_words += num_registers;
         recvx_stats.constant_unchanged += unchanged;

@@ -1,7 +1,7 @@
-name: RECVX Android 0.3.4.2 Adaptive Pacing APK
+name: RECVX Android 0.3.4.3 Final Edition APK
 on:
   push:
-    branches: [native-unified-0340, native-unified-0341-fixes, native-unified-0342-pacing]
+    branches: [native-unified-0340, native-unified-0341-fixes, native-unified-0342-pacing, native-unified-0343-final]
     paths:
       - 'build.sh'
       - 'scripts/**'
@@ -96,7 +96,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-0.3.4.2-Adaptive-Pacing
+          name: RECVX-Android-0.3.4.3-Final-Edition
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

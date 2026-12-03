@@ -60,7 +60,7 @@ public final class GameActivity extends SDLActivity {
     private void startEditor(){
         if(touch==null||editorBar!=null)return;
         touch.setEditing(true);refreshTouchVisibility();
-        editorBar=new LinearLayout(this);editorBar.setGravity(Gravity.CENTER);editorBar.setBackground(RecvxUi.round(this,0xe5262626,14,0xff665638));
+        editorBar=new LinearLayout(this);editorBar.setGravity(Gravity.CENTER);editorBar.setBackground(RecvxUi.round(this,0xe5262626,14,RecvxUi.BORDER));
         editorSelection=new TextView(this);editorSelection.setTextColor(0xfff3d18a);editorSelection.setPadding(dp(8),0,dp(8),0);
         editorBar.addView(editorSelection);
         Button smaller=new Button(this);smaller.setText("−");editorBar.addView(smaller);
@@ -97,7 +97,7 @@ public final class GameActivity extends SDLActivity {
         if(touch==null||editorBar!=null||(settingsDialog!=null&&settingsDialog.isShowing()))return;
         touch.releaseAll();
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(8),dp(18),dp(8));
-        TextView title=new TextView(this);title.setText("CONTROLS");title.setTextColor(0xffb08838);box.addView(title);
+        TextView title=new TextView(this);title.setText("TOUCH CONTROLS");title.setTextSize(15);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setTextColor(RecvxUi.ACCENT);box.addView(title);
         check(box,"Show touch controls",showTouch,(b,v)->{showTouch=v;controlsPrefs().edit().putBoolean("show_touch",v).apply();refreshTouchVisibility();});
         check(box,"Auto-hide with physical gamepad",autoHide,(b,v)->{autoHide=v;controlsPrefs().edit().putBoolean("auto_hide",v).apply();refreshTouchVisibility();});
         slide(box,"Global scale",60,150,touch.getGlobalScale(),touch::setGlobalScale);
@@ -106,7 +106,7 @@ public final class GameActivity extends SDLActivity {
         edit.setOnClickListener(v->{settingsDialog.dismiss();startEditor();});
         Button reset=new Button(this);reset.setText("Reset touch layout");box.addView(reset);
         reset.setOnClickListener(v->{touch.resetLayout();settingsDialog.dismiss();showSettings();});
-        TextView perf=new TextView(this);perf.setText("PERFORMANCE / DIAGNOSTICS");perf.setTextColor(0xffb08838);box.addView(perf);
+        TextView perf=new TextView(this);perf.setText("PERFORMANCE & DIAGNOSTICS");perf.setTextSize(15);perf.setTypeface(null,android.graphics.Typeface.BOLD);perf.setTextColor(RecvxUi.ACCENT);box.addView(perf);
         check(box,"Show GAME / PRESENT FPS and frame time",showFps,(b,v)->setFpsVisible(v));
         if(Build.VERSION.SDK_INT>=29)check(box,"Request GPU turbo (thermal protection remains active)",turboRequested,(b,v)->{turboRequested=v;logTurbo("live_setting requested="+v);refreshTurbo();});
         Button export=new Button(this);export.setText("Save Full Diagnostics (ZIP)");box.addView(export);export.setOnClickListener(v->{settingsDialog.dismiss();DiagnosticShare.saveToDownloads(this);});
@@ -114,7 +114,7 @@ public final class GameActivity extends SDLActivity {
         TextView note=new TextView(this);note.setText("Vulkan driver, shader workers and memory settings require relaunch. Frame generation is not implemented.");box.addView(note);
         RecvxUi.styleTree(this,box);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(box);
-        settingsDialog=new AlertDialog.Builder(this).setTitle("RECVX — Settings").setView(scroll).setPositiveButton("Close",null).create();
+        settingsDialog=new AlertDialog.Builder(this).setTitle("RECVX / Quick settings").setView(scroll).setPositiveButton("Close",null).create();
         settingsDialog.setOnDismissListener(d->{touch.releaseAll();refreshTouchVisibility();});
         settingsDialog.show();
     }
