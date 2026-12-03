@@ -51,6 +51,9 @@ once(p,"  std::future<VkResult> recvx_submit_pending_;","""  std::future<VkResul
   // The worker never touches the active producer stream or producer statistics.
   std::unique_ptr<DeferredCommandBuffer> recvx_record_buffer_;
   bool recvx_record_pending_ = false;
+  unsigned recvx_record_cooldown_ = 0;
+  double recvx_worker_dispatch_ms_ = 0;
+  double recvx_worker_acquire_ms_ = 0;
   double recvx_worker_replay_ms_ = 0;
   double recvx_worker_finalize_ms_ = 0;
   double recvx_worker_queue_ms_ = 0;""")
@@ -63,6 +66,9 @@ once(p,"  uint64_t async_submit_jobs = 0;","""  uint64_t async_submit_jobs = 0;
   uint64_t async_record_jobs = 0;
   uint64_t async_record_bytes = 0;
   uint64_t async_record_fallbacks = 0;
+  uint64_t async_record_adaptive_sync = 0;
+  double async_record_dispatch_ms = 0;
+  double async_record_acquire_ms = 0;
   double async_record_replay_ms = 0;
   double async_record_finalize_ms = 0;
   double async_record_queue_ms = 0;
@@ -73,6 +79,10 @@ once(p,'    REXGPU_INFO("RECVX PERF: async_submit_jobs/frame=', '''    REXGPU_IN
                 recvx_stats.async_record_fallbacks, recvx_stats.async_record_replay_ms / swaps,
                 recvx_stats.async_record_finalize_ms / swaps, recvx_stats.async_record_queue_ms / swaps,
                 recvx_stats.async_record_wait_ms / swaps);
+    REXGPU_INFO("RECVX PERF: async_record_adaptive_sync/frame={:.2f} async_record_dispatch_ms/frame={:.3f} async_record_acquire_ms/frame={:.3f}",
+                double(recvx_stats.async_record_adaptive_sync) / swaps,
+                recvx_stats.async_record_dispatch_ms / swaps,
+                recvx_stats.async_record_acquire_ms / swaps);
     REXGPU_INFO("RECVX PERF: async_submit_jobs/frame=''')
 once(p,"  recvx_submit_worker_.reset();\n  AwaitAllQueueOperationsCompletion();","""  recvx_submit_worker_.reset();
   recvx_record_buffer_.reset();
@@ -88,8 +98,16 @@ once(p,"  VkResult result = recvx_submit_pending_.get();","""  const auto recvx_
   }
 #if REX_PLATFORM_ANDROID
   if (recvx_record_pending_) {
-    recvx_stats.async_record_wait_ms += std::chrono::duration<double, std::milli>(
+    const double wait_ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - recvx_wait_start).count();
+    recvx_stats.async_record_wait_ms += wait_ms;
+    recvx_stats.async_record_dispatch_ms += recvx_worker_dispatch_ms_;
+    recvx_stats.async_record_acquire_ms += recvx_worker_acquire_ms_;
+    // Probe synchronous recording after an expensive producer stall.
+    // Preserve all submission ordering and retirement guards.
+    if (wait_ms > 2.0 + recvx_worker_replay_ms_ + recvx_worker_finalize_ms_ +
+                      recvx_worker_queue_ms_)
+      recvx_record_cooldown_ = 8;
     recvx_stats.async_record_replay_ms += recvx_worker_replay_ms_;
     recvx_stats.async_record_finalize_ms += recvx_worker_finalize_ms_;
     recvx_stats.async_record_queue_ms += recvx_worker_queue_ms_;
@@ -121,7 +139,10 @@ once(p,"""    {
     if (REXCVAR_GET(recvx_async_record) && !is_swap &&
         current_submission_wait_semaphores_.empty() &&
         deferred_command_buffer_.RecvXStreamBytes() >= 64 * 1024) {
-      try {
+      if (recvx_record_cooldown_) {
+        --recvx_record_cooldown_;
+        ++recvx_stats.async_record_adaptive_sync;
+      } else try {
         if (!recvx_submit_worker_) recvx_submit_worker_ = std::make_unique<RecvXSubmitWorker>();
         if (!recvx_record_buffer_)
           recvx_record_buffer_ = std::make_unique<DeferredCommandBuffer>(*this);
@@ -162,12 +183,14 @@ once(p,"""    bool recvx_async_posted = false;
       bool swapped = false;
       try {
         auto* stream = recvx_record_buffer_.get();
+        const auto posted = std::chrono::steady_clock::now();
         auto task = std::packaged_task<VkResult()>(
             [this, stream, vulkan_device, fence, buffer = command_buffer.buffer,
              timestamp = recvx_timestamp_record, pool = recvx_timestamp_pool_,
-             slot = recvx_timestamp_slot] {
+             slot = recvx_timestamp_slot, posted] {
           const auto& functions = vulkan_device->functions();
           const auto begin = std::chrono::steady_clock::now();
+          recvx_worker_dispatch_ms_ = std::chrono::duration<double, std::milli>(begin - posted).count();
           stream->Execute(buffer);
           const auto replayed = std::chrono::steady_clock::now();
           recvx_worker_replay_ms_ = std::chrono::duration<double, std::milli>(replayed - begin).count();
@@ -182,8 +205,10 @@ once(p,"""    bool recvx_async_posted = false;
           info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
           info.commandBufferCount = 1;
           info.pCommandBuffers = &buffer;
+          const auto acquire_start = std::chrono::steady_clock::now();
           auto queue = vulkan_device->AcquireQueue(vulkan_device->queue_family_graphics_compute(), 0);
           const auto submit_start = std::chrono::steady_clock::now();
+          recvx_worker_acquire_ms_ = std::chrono::duration<double, std::milli>(submit_start - acquire_start).count();
           result = functions.vkQueueSubmit(queue.queue(), 1, &info, fence);
           recvx_worker_queue_ms_ = std::chrono::duration<double, std::milli>(
               std::chrono::steady_clock::now() - submit_start).count();
@@ -194,6 +219,7 @@ once(p,"""    bool recvx_async_posted = false;
         deferred_command_buffer_.RecvXSwapStream(*stream);
         swapped = true;
         recvx_worker_replay_ms_ = recvx_worker_finalize_ms_ = recvx_worker_queue_ms_ = 0;
+        recvx_worker_dispatch_ms_ = recvx_worker_acquire_ms_ = 0;
         recvx_submit_pending_ = recvx_submit_worker_->Post(std::move(task));
         // Post performs no throwing work after publishing the task.
         recvx_record_pending_ = true;
