@@ -131,7 +131,9 @@ once(p,"  // Constant buffers.\n  if (!(current_graphics_descriptor_set_values_u
       if (same) {
         current_graphics_descriptor_sets_[SpirvShaderTranslator::kDescriptorSetConstants] = it->set;
         current_graphics_descriptor_set_values_up_to_date_ |= recvx_constants_bit;
-        // Do not restore bound mask: existing layout/command invalidation wins.
+        // The cached descriptor may differ from the set currently bound in
+        // this command buffer. Force a rebind; never change an in-flight set.
+        current_graphics_descriptor_sets_bound_up_to_date_ &= ~recvx_constants_bit;
         ++recvx_stats.constant_set_hits;
         break;
       }
