@@ -1,7 +1,7 @@
-name: RECVX Android 0.3.4 Unified Runtime Preview APK
+name: RECVX Android 0.3.4.1 Unified Runtime Fixes APK
 on:
   push:
-    branches: [native-unified-0340]
+    branches: [native-unified-0340, native-unified-0341-fixes]
     paths:
       - 'build.sh'
       - 'scripts/**'
@@ -96,7 +96,7 @@ jobs:
         if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: RECVX-Android-0.3.4-Unified-Runtime-Preview
+          name: RECVX-Android-0.3.4.1-Unified-Runtime-Fixes
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
