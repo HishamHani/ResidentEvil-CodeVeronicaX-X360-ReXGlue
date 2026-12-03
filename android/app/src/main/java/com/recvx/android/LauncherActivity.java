@@ -177,6 +177,7 @@ public final class LauncherActivity extends Activity {
         CheckBox streamRecord=option(column,"stream_record","Streaming Vulkan recording (experimental; 256 KiB chunks)",false);
         CheckBox tileGuard=option(column,"tile_split_guard","Preserve active render pass at optional splits (experimental)",false);
         CheckBox parallelRecord=option(column,"async_record","Parallel Vulkan recording + submit (midframe preview)",true);
+        CheckBox adaptiveRecord=option(column,"async_record_adaptive","Adaptive recording (reduce stalls; experimental)",true);
         CheckBox splitRecord=option(column,"record_split_2048","2048-draw split for parallel A/B test",true);
         CheckBox submitWorker=option(column,"async_submit_worker","Async midframe queue submission (experimental)",false);
         CheckBox directUpload=option(column,"direct_upload","Direct coherent upload (guarded, may use 512 MB dense buffer)",false);
@@ -199,12 +200,12 @@ public final class LauncherActivity extends Activity {
         Spinner workers=choice(column,"workers","Pipeline worker count",new String[]{"Preset default","Automatic","2 workers","4 workers","5 workers"},0);
         Spinner budget=choice(column,"texture_budget","Texture cache budget (soft / hard)",new String[]{"384 / 768 MB (default)","512 / 1024 MB","768 / 1536 MB"},0);
         Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (4x eligible textures)","Original guest filtering (no override)","Disable anisotropy (lower quality)"},0);
-        Button recommended=new Button(this);recommended.setText("Restore recommended 0.3.4 profile");
+        Button recommended=new Button(this);recommended.setText("Restore recommended 0.3.4.2 profile");
         column.addView(recommended);
         recommended.setOnClickListener(v->{
             mode.setSelection(25);
             streamRecord.setChecked(false);tileGuard.setChecked(false);
-            parallelRecord.setChecked(true);splitRecord.setChecked(true);
+            parallelRecord.setChecked(true);adaptiveRecord.setChecked(true);splitRecord.setChecked(true);
             nativeRenderer.setChecked(true);material.setChecked(true);dynamicUbo.setChecked(true);
             prime.setChecked(true);cpuFast.setChecked(true);affinity.setChecked(false);roleSched.setChecked(true);
             submitWorker.setChecked(false);spirvOpt.setChecked(true);
@@ -224,12 +225,17 @@ public final class LauncherActivity extends Activity {
             quickPoll.setChecked(false);memexport.setChecked(true);memexportEnabled.setChecked(true);
             pageRefresh.setChecked(true);depth.setChecked(false);budget.setSelection(0);aniso.setSelection(0);
             getSharedPreferences("perf",0).edit().putInt("mode",25).putBoolean("profile_draws",false).apply();
-            Toast.makeText(this,"Recommended 0.3.4 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,"Recommended 0.3.4.2 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
         });
         Button noSplits=new Button(this);noSplits.setText("A/B: no forced midframe splits (mode 22)");column.addView(noSplits);
         noSplits.setOnClickListener(v->{
             mode.setSelection(22);splitRecord.setChecked(false);
             Toast.makeText(this,"Only split threshold changed. Existing driver and advanced options preserved.",Toast.LENGTH_SHORT).show();
+        });
+        Button largeSplits=new Button(this);largeSplits.setText("A/B: 4096-draw splits (mode 24)");column.addView(largeSplits);
+        largeSplits.setOnClickListener(v->{
+            mode.setSelection(24);splitRecord.setChecked(false);
+            Toast.makeText(this,"Split threshold changed to 4096. Other advanced options preserved.",Toast.LENGTH_SHORT).show();
         });
         Button staticUniforms=new Button(this);staticUniforms.setText("A/B: immutable uniform cache (static descriptors)");column.addView(staticUniforms);
         staticUniforms.setOnClickListener(v->{
@@ -268,7 +274,7 @@ public final class LauncherActivity extends Activity {
                 .putExtra("native_pipeline_cache",nativeCache.isChecked())
                 .putExtra("immutable_uniform_cache",uniformCache.isChecked())
                 .putExtra("stream_record",streamRecord.isChecked()).putExtra("tile_split_guard",tileGuard.isChecked())
-                .putExtra("async_record",parallelRecord.isChecked()&&!streamRecord.isChecked()).putExtra("record_split_2048",splitRecord.isChecked())
+                .putExtra("async_record",parallelRecord.isChecked()&&!streamRecord.isChecked()).putExtra("async_record_adaptive",adaptiveRecord.isChecked()).putExtra("record_split_2048",splitRecord.isChecked())
                 .putExtra("async_submit_worker",submitWorker.isChecked()&&!parallelRecord.isChecked()&&!streamRecord.isChecked())
                 .putExtra("direct_upload",directUpload.isChecked()&&!streamRecord.isChecked())
                 .putExtra("cpu_constant_fastpath",cpuFast.isChecked())
