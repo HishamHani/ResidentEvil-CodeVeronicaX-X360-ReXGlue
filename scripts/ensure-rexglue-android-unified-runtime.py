@@ -114,11 +114,11 @@ once(p,"uint32_t PhysicalHeap::GetPhysicalAddress(uint32_t address) const {","""
     parent_heap_->QueryRegionInfo(canonical_probe, &canonical_info);
   const bool accepted = recover && !alias_writable && alias_compatible &&
                         saw_free && canonical_writable;
-  REXSYS_WARN("RECVX IO: alias_check address={:08X} length={} rejected={:08X} guest_state={:X} guest_protect={:X} guest_alloc_protect={:X} physical={:08X} canonical_probe={:08X} canonical_state={:X} canonical_protect={:X} canonical_full_rw={} alias_free_compatible={} recovered={}",
+  REXSYS_WARN("RECVX IO: alias_check address={:08X} length={} rejected={:08X} guest_state={:X} guest_protect={:X} guest_alloc_protect={:X} physical={:08X} canonical_probe={:08X} canonical_state={:X} canonical_protect={:X} canonical_full_rw={} alias_free_compatible={} recover_requested={} alias_writable={} recovered={}",
               address, length, rejected, alias_info.state, alias_info.protect,
               alias_info.allocation_protect, physical, canonical_probe,
               canonical_info.state, canonical_info.protect, canonical_writable,
-              alias_compatible && saw_free, accepted);
+              alias_compatible && saw_free, recover, alias_writable, accepted);
   return accepted;
 }
 
@@ -176,8 +176,8 @@ new=r"""void RecvXPreferFastCluster() {
   static thread_local auto next_log=std::chrono::steady_clock::time_point{};
   const auto now=std::chrono::steady_clock::now();
   if (r.count!=prev_count || r.status!=prev_status || r.verified!=prev_verified || now>=next_log) {
-    REXGPU_INFO("RECVX PERF: mobile_affinity_verified={} allowed_count={} running_cpu={} attempted={}",
-                r.verified, r.count, r.cpu, r.attempted);
+    REXGPU_INFO("RECVX PERF: mobile_affinity_verified={} allowed_count={} running_cpu={} attempted={} changed={} wanted_count={} before_count={} readback_errno={}",
+                r.verified, r.count, r.cpu, r.attempted, r.changed, r.wanted_count, r.before_count, r.readback_error);
     REXGPU_INFO("RECVX PERF: mobile_affinity status={} errno={} target_khz={} prime={}",
                 r.status, r.error, r.max_khz, prime);
     prev_count=r.count; prev_status=r.status; prev_verified=r.verified;
@@ -208,8 +208,8 @@ once(p,"""      cpu_set_t allowed;
         if (CPU_COUNT(&allowed)) sched_setaffinity(0, sizeof(allowed), &allowed);
       }""","""      if (recvx_mobile::Flag("RECVX_MOBILE_ROLE_SCHED")) {
         const auto r = recvx_mobile::Aux(true);
-        REXGPU_INFO("RECVX PERF: mobile_role=record verified={} status={} errno={} allowed_count={} cpu={}",
-                    r.verified,r.status,r.error,r.count,r.cpu);
+        REXGPU_INFO("RECVX PERF: mobile_role=record verified={} status={} errno={} allowed_count={} cpu={} attempted={} changed={} wanted_count={} before_count={} readback_errno={}",
+                    r.verified,r.status,r.error,r.count,r.cpu,r.attempted,r.changed,r.wanted_count,r.before_count,r.readback_error);
       } else {
         cpu_set_t allowed;
         CPU_ZERO(&allowed);
@@ -226,8 +226,8 @@ once(p,"void XThread::Execute() {","""void XThread::Execute() {
 #if defined(__ANDROID__)
   if (main_thread_ && recvx_mobile::Flag("RECVX_MOBILE_ROLE_SCHED")) {
     const auto r = recvx_mobile::Aux();
-    REXSYS_INFO("RECVX PERF: mobile_role=guest_main verified={} status={} errno={} allowed_count={} cpu={}",
-                r.verified,r.status,r.error,r.count,r.cpu);
+    REXSYS_INFO("RECVX PERF: mobile_role=guest_main verified={} status={} errno={} allowed_count={} cpu={} attempted={} changed={} wanted_count={} before_count={} readback_errno={}",
+                r.verified,r.status,r.error,r.count,r.cpu,r.attempted,r.changed,r.wanted_count,r.before_count,r.readback_error);
   }
 #endif""")
 p="src/ui/windowed_app_context_sdl.cpp"
@@ -236,8 +236,8 @@ once(p,"int SDLWindowedAppContext::RunMainMessageLoop() {","""int SDLWindowedApp
 #if defined(__ANDROID__)
   if (recvx_mobile::Flag("RECVX_MOBILE_ROLE_SCHED")) {
     const auto r = recvx_mobile::Aux();
-    REXLOG_INFO("RECVX PERF: mobile_role=present verified={} status={} errno={} allowed_count={} cpu={}",
-                r.verified,r.status,r.error,r.count,r.cpu);
+    REXLOG_INFO("RECVX PERF: mobile_role=present verified={} status={} errno={} allowed_count={} cpu={} attempted={} changed={} wanted_count={} before_count={} readback_errno={}",
+                r.verified,r.status,r.error,r.count,r.cpu,r.attempted,r.changed,r.wanted_count,r.before_count,r.readback_error);
   }
 #endif""")
 
