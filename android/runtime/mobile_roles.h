@@ -63,6 +63,8 @@ inline Masks Select(const cpu_set_t& allowed) { return Select(allowed,Cpus()); }
 struct Result {
   bool attempted=false, verified=false;
   int status=0, error=0, count=0, cpu=-1;
+  int wanted_count=0, before_count=0, readback_error=0;
+  bool changed=false;
   long max_khz=0;
 };
 inline Result ApplyMask(const cpu_set_t& wanted,long max_khz) {
@@ -71,11 +73,15 @@ inline Result ApplyMask(const cpu_set_t& wanted,long max_khz) {
   for(int i=0;i<CPU_SETSIZE;++i) if(CPU_ISSET(i,&wanted))
     selected_khz=std::max(selected_khz,Cpus().frequency[i]);
   if(selected_khz) r.max_khz=selected_khz;
-  if(!CPU_COUNT(&wanted)) return r;
+  r.wanted_count=CPU_COUNT(&wanted);
+  if(!r.wanted_count) return r;
   cpu_set_t actual{};
-  if(sched_getaffinity(0,sizeof(actual),&actual)!=0) return r;
+  if(sched_getaffinity(0,sizeof(actual),&actual)!=0) { r.readback_error=errno; return r; }
+  r.before_count=CPU_COUNT(&actual);
+  r.count=r.before_count;
   r.attempted=true;
   if(!CPU_EQUAL(&actual,&wanted)) {
+    r.changed=true;
     r.status=sched_setaffinity(0,sizeof(wanted),&wanted);
     if(r.status) r.error=errno;
   }
@@ -83,6 +89,9 @@ inline Result ApplyMask(const cpu_set_t& wanted,long max_khz) {
   if(sched_getaffinity(0,sizeof(actual),&actual)==0) {
     r.verified=CPU_EQUAL(&actual,&wanted);
     r.count=CPU_COUNT(&actual);
+  } else {
+    r.readback_error=errno;
+    r.count=0;
   }
   r.cpu=sched_getcpu();
   return r;
@@ -97,7 +106,7 @@ inline Result Command(bool prime) {
   if(sched_getaffinity(getpid(),sizeof(leader),&leader)==0 && CPU_COUNT(&leader)>CPU_COUNT(&allowed))
     allowed=leader;
   const Masks m=Select(allowed);
-  return ApplyMask(prime?m.prime:(CPU_COUNT(&m.secondary)>=2?m.secondary:m.fast),m.max_khz);
+  return ApplyMask(prime?m.prime:m.fast,m.max_khz);
 }
 inline Result Aux(bool inherited_worker=false) {
   cpu_set_t allowed{};
@@ -110,7 +119,15 @@ inline Result Aux(bool inherited_worker=false) {
   const Masks m=Select(allowed);
   const cpu_set_t wanted=(Flag("RECVX_MOBILE_PRIME")&&CPU_COUNT(&m.secondary)>=2)
                            ?m.secondary:m.fast;
-  if(CPU_COUNT(&wanted)<2) return {};
+  if(CPU_COUNT(&wanted)<2) {
+    Result r;
+    r.wanted_count=CPU_COUNT(&wanted);
+    r.count=CPU_COUNT(&allowed);
+    r.before_count=r.count;
+    r.cpu=sched_getcpu();
+    r.max_khz=m.max_khz;
+    return r;
+  }
   return ApplyMask(wanted,m.max_khz);
 }
 inline Result Background() {
