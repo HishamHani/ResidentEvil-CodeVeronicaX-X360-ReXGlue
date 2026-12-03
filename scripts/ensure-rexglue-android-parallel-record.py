@@ -58,7 +58,10 @@ once(p,"  std::future<VkResult> recvx_submit_pending_;","""  std::future<VkResul
   double recvx_worker_finalize_ms_ = 0;
   double recvx_worker_queue_ms_ = 0;""")
 p="src/graphics/vulkan/command_processor.cpp"
-once(p,'REXCVAR_DEFINE_BOOL(recvx_async_submit_worker, false, "GPU/Vulkan",','''REXCVAR_DEFINE_BOOL(recvx_async_record, false, "GPU/Vulkan",
+once(p,'REXCVAR_DEFINE_BOOL(recvx_async_submit_worker, false, "GPU/Vulkan",','''REXCVAR_DEFINE_BOOL(recvx_async_record_adaptive, true, "GPU/Vulkan",
+                    "Temporarily record synchronously after expensive async stalls")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(recvx_async_record, false, "GPU/Vulkan",
                     "Record and submit dependency-free midframe command buffers on a worker")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(recvx_async_submit_worker, false, "GPU/Vulkan",''')
@@ -105,7 +108,8 @@ once(p,"  VkResult result = recvx_submit_pending_.get();","""  const auto recvx_
     recvx_stats.async_record_acquire_ms += recvx_worker_acquire_ms_;
     // Probe synchronous recording after an expensive producer stall.
     // Preserve all submission ordering and retirement guards.
-    if (wait_ms > 2.0 + recvx_worker_replay_ms_ + recvx_worker_finalize_ms_ +
+    if (REXCVAR_GET(recvx_async_record_adaptive) &&
+        wait_ms > 2.0 + recvx_worker_replay_ms_ + recvx_worker_finalize_ms_ +
                       recvx_worker_queue_ms_)
       recvx_record_cooldown_ = 8;
     recvx_stats.async_record_replay_ms += recvx_worker_replay_ms_;
