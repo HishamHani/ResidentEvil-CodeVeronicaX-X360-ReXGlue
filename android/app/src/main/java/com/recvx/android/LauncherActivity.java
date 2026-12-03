@@ -172,7 +172,7 @@ public final class LauncherActivity extends Activity {
         CheckBox material=option(column,"native_material","Specialized sampler/material cache",true);
         CheckBox materialVerify=option(column,"native_material_verify","Verify material cache (diagnostic)",false);
         CheckBox nativeVerify=option(column,"native_renderer_verify","Verify native pipeline state against original (diagnostic)",false);
-        CheckBox dynamicUbo=option(column,"dynamic_ubo","Dynamic uniform descriptors (new fast path)",true);
+        CheckBox dynamicUbo=option(column,"dynamic_ubo","Dynamic uniform descriptors (Turnip only; ignored on Qualcomm stock)",true);
         CheckBox disableToasts=option(column,"disable_desktop_toasts","Suppress desktop achievement popups (reduce repeated presentation)",true);
         CheckBox streamRecord=option(column,"stream_record","Streaming Vulkan recording (experimental; 256 KiB chunks)",false);
         CheckBox tileGuard=option(column,"tile_split_guard","Preserve active render pass at optional splits (experimental)",false);
@@ -225,6 +225,16 @@ public final class LauncherActivity extends Activity {
             pageRefresh.setChecked(true);depth.setChecked(false);budget.setSelection(0);aniso.setSelection(0);
             getSharedPreferences("perf",0).edit().putInt("mode",25).putBoolean("profile_draws",false).apply();
             Toast.makeText(this,"Recommended 0.3.4 profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
+        });
+        Button noSplits=new Button(this);noSplits.setText("A/B: no forced midframe splits (mode 22)");column.addView(noSplits);
+        noSplits.setOnClickListener(v->{
+            mode.setSelection(22);splitRecord.setChecked(false);
+            Toast.makeText(this,"Only split threshold changed. Existing driver and advanced options preserved.",Toast.LENGTH_SHORT).show();
+        });
+        Button staticUniforms=new Button(this);staticUniforms.setText("A/B: immutable uniform cache (static descriptors)");column.addView(staticUniforms);
+        staticUniforms.setOnClickListener(v->{
+            dynamicUbo.setChecked(false);uniformCache.setChecked(true);
+            Toast.makeText(this,"Static uniform reuse enabled; compare same scene and driver after restart.",Toast.LENGTH_SHORT).show();
         });
         reference.setOnClickListener(v->{
             mode.setSelection(21);adpf.setChecked(true);idle.setChecked(true);
