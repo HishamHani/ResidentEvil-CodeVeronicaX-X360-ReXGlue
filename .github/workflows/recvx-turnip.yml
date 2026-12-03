@@ -1,0 +1,80 @@
+# RECVX-only external Turnip driver experiments. No APK changes.
+name: RECVX Turnip R1 Adreno 735
+on:
+  push:
+    branches: [turnip-recvx-r1]
+    paths:
+      - 'drivers/turnip/**'
+      - '.github/workflows/recvx-turnip.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [precision, sysmem]
+    env:
+      MESA_COMMIT: c5ef4bdfabf2e1a76d5e41ab8e5d75ddbc121275
+      BUILDER_COMMIT: 4b796491db77b896852354e5484a0ac839e63adc
+      RECVX_PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned builder prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build unzip flex bison git perl python3-pip glslang-tools curl zip pkg-config clang lld
+          pip3 install --break-system-packages meson mako packaging pyyaml
+      - name: Fetch original R3 build recipe
+        run: |
+          git init builder
+          git -C builder remote add origin https://github.com/StevenMXZ/Adreno-Tools-Drivers.git
+          git -C builder fetch --depth=1 origin "$BUILDER_COMMIT"
+          git -C builder checkout --detach FETCH_HEAD
+          python3 -m py_compile drivers/turnip/apply_recvx_r1.py
+          python3 drivers/turnip/apply_recvx_r1.py --builder builder/build_turnip.sh
+      - name: Build custom Mesa driver
+        env:
+          RECVX_PATCH_SCRIPT: ${{ github.workspace }}/drivers/turnip/apply_recvx_r1.py
+        run: |
+          bash builder/build_turnip.sh
+      - name: Package and verify ARM64 driver
+        run: |
+          mkdir -p out unpack
+          unzip -q builder/turnip_workdir/Turnip_v27.0.0-R3.zip -d unpack
+          readelf -h unpack/libvulkan_freedreno.so | grep -q AArch64
+          strings unpack/libvulkan_freedreno.so > out/strings.txt
+          grep -Fq "RECVX Turnip R1: $RECVX_PROFILE / Mesa c5ef4bdfab" out/strings.txt
+          rm out/strings.txt
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path("unpack/meta.json")
+          meta = json.loads(p.read_text())
+          profile = os.environ["RECVX_PROFILE"]
+          assert meta["driverVersion"] == "Vulkan 1.4.368", meta
+          meta.update(name=f"RECVX Turnip R1 - {profile.upper()}",
+                      description=f"Mesa {os.environ['MESA_COMMIT']}; RECVX {profile} diagnostic profile",
+                      author="Mesa / StevenMXZ build recipe / RECVX",
+                      packageVersion=f"RECVX-R1-{profile}")
+          p.write_text(json.dumps(meta, indent=2) + "\n")
+          PY
+          (cd unpack && zip -9 "../out/RECVX-Turnip-R1-${RECVX_PROFILE}.zip" libvulkan_freedreno.so meta.json)
+          unzip -tq "out/RECVX-Turnip-R1-${RECVX_PROFILE}.zip"
+          git -C builder/turnip_workdir/mesa diff HEAD -- > out/mesa-source-changes.patch
+          git -C builder/turnip_workdir/mesa status --short > out/mesa-source-status.txt
+          cp drivers/turnip/apply_recvx_r1.py out/
+          cp drivers/turnip/README.md out/
+          printf 'Mesa %s\nBuilder %s\nProfile %s\n' "$MESA_COMMIT" "$BUILDER_COMMIT" "$RECVX_PROFILE" > out/provenance.txt
+          (cd out && sha256sum *.zip > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RECVX-Turnip-R1-${{ matrix.profile }}
+          path: out/
+          if-no-files-found: error
