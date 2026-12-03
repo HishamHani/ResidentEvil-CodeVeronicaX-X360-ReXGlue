@@ -282,6 +282,7 @@ public final class GameActivity extends SDLActivity {
             "--recvx_stream_record="+getIntent().getBooleanExtra("stream_record",false),
             "--recvx_tile_split_guard="+getIntent().getBooleanExtra("tile_split_guard",false),
             "--recvx_async_record="+(getIntent().getBooleanExtra("async_record",true)&&!getIntent().getBooleanExtra("stream_record",false)),
+            "--recvx_async_record_adaptive="+getIntent().getBooleanExtra("async_record_adaptive",true),
             "--recvx_async_submit_worker="+(getIntent().getBooleanExtra("async_submit_worker",false)&&!getIntent().getBooleanExtra("stream_record",false)),
             "--recvx_direct_upload="+(getIntent().getBooleanExtra("direct_upload",false)&&!getIntent().getBooleanExtra("stream_record",false)),
             "--recvx_cpu_constant_fastpath="+getIntent().getBooleanExtra("cpu_constant_fastpath",true),
