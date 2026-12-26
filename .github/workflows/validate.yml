@@ -25,3 +25,10 @@ jobs:
       - name: Ensure retail files are not tracked
         run: |
           test ! -f game/Default.xex
+      - name: Check Android frame budget and descriptor reuse
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all tests/frame_budget_test.cpp -o /tmp/frame-test
+          /tmp/frame-test
+      - name: Confirm private APK testing is available
+        if: github.event.repository.private == true
+        run: echo 'The Android workflow may upload a test APK to this private repository.'
