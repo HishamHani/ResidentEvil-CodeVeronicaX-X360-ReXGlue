@@ -7,7 +7,10 @@
     <uses-feature android:name="android.hardware.vulkan.level" android:required="true" android:version="1"/>
     <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-    <application android:label="RECVX Performance" android:theme="@android:style/Theme.Material.NoActionBar"
+    <queries>
+        <package android:name="com.recvx.android.unified0340"/>
+    </queries>
+    <application android:label="RECVX 0.4.0" android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:hardwareAccelerated="true" android:appCategory="game"
         android:enableOnBackInvokedCallback="false">
         <provider android:name=".DiagnosticShare" android:authorities="${applicationId}.diagnostics"

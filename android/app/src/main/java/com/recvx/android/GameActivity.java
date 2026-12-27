@@ -226,20 +226,37 @@ public final class GameActivity extends SDLActivity {
         fpsRunning=false;fpsHandler.removeCallbacks(sampleFps);
     }
     static native void nativeTouchState(int buttons,int lt,int rt,float lx,float ly,float rx,float ry);
+    private String gameModule;
     @Override protected String[] getLibraries(){
-        return new String[]{"c++_shared","SDL3","rexruntime","recvx"};
+        return new String[]{"c++_shared","SDL3","rexruntime"};
     }
+    @Override public void loadLibraries() {
+        super.loadLibraries();
+        java.io.File bundled = new java.io.File(getApplicationInfo().nativeLibraryDir, "librecvx.so");
+        try {
+            gameModule = (bundled.isFile() ? bundled : LocalModule.verify(getNoBackupFilesDir()))
+                .getAbsolutePath();
+        } catch (java.io.IOException e) {
+            throw new UnsatisfiedLinkError(e.getMessage());
+        }
+        System.load(gameModule);
+    }
+    @Override protected String getMainSharedObject() { return gameModule; }
     @Override protected String[] getArguments(){
-        int mode=getIntent().getIntExtra("perf_mode",25);
-        boolean reuse=mode>=10&&mode<=12;
-        boolean textureReuse=mode==25||(mode>=19&&mode<=24);
+        int mode=getIntent().getIntExtra("perf_mode",26);
+        boolean target30 = mode == 26;
+        boolean timestamps = getIntent().getBooleanExtra("gpu_timestamps",false);
+        boolean stream = !timestamps && (target30 || getIntent().getBooleanExtra("stream_record",false));
+        boolean reuse=target30 || (mode>=10 && mode<=12);
+        boolean textureReuse=target30 || (mode>=19 && mode<=25);
         boolean constantReuse=mode==17||mode==18||textureReuse;
-        boolean mobile=mode>=13&&mode<=25;
+        boolean mobile=mode>=13&&mode<=26;
         boolean balanced=mode==6||reuse||mobile;
         boolean deferred=mode==2||balanced||mode==9;
         boolean directFence=balanced||mode==8;
         int split=mode==21?1300:(mode==14||mode==22)?0:(mode==18||mode==20||mode==23)?1024:(mode==12||mobile)?4096:mode==11?256:mode==3?128:mode==4?512:(balanced||mode==9?1024:0);
-        if(getIntent().getBooleanExtra("record_split_2048",true))split=2048;
+        if (target30) split=0;
+        else if(getIntent().getBooleanExtra("record_split_2048",true))split=2048;
         int shaderWorkers=mode==15?4:(balanced||mode==7?2:-1);
         int workers=getIntent().getIntExtra("workers",0);
         if(workers==1)shaderWorkers=-1;else if(workers==2)shaderWorkers=2;else if(workers==3)shaderWorkers=4;else if(workers==4)shaderWorkers=5;
@@ -278,13 +295,14 @@ public final class GameActivity extends SDLActivity {
             "--recvx_native_material_verify="+getIntent().getBooleanExtra("native_material_verify",false),
             "--recvx_native_renderer="+getIntent().getBooleanExtra("native_renderer",true),
             "--recvx_native_renderer_verify="+getIntent().getBooleanExtra("native_renderer_verify",false),
-            "--recvx_gpu_timestamps="+getIntent().getBooleanExtra("gpu_timestamps",false),
-            "--recvx_stream_record="+getIntent().getBooleanExtra("stream_record",false),
+            "--recvx_gpu_timestamps="+timestamps,
+            "--recvx_frame30="+target30,
+            "--recvx_stream_record="+stream,
             "--recvx_tile_split_guard="+getIntent().getBooleanExtra("tile_split_guard",false),
-            "--recvx_async_record="+(getIntent().getBooleanExtra("async_record",true)&&!getIntent().getBooleanExtra("stream_record",false)),
+            "--recvx_async_record="+(getIntent().getBooleanExtra("async_record",true) && !stream && !target30),
             "--recvx_async_record_adaptive="+getIntent().getBooleanExtra("async_record_adaptive",true),
-            "--recvx_async_submit_worker="+(getIntent().getBooleanExtra("async_submit_worker",false)&&!getIntent().getBooleanExtra("stream_record",false)),
-            "--recvx_direct_upload="+(getIntent().getBooleanExtra("direct_upload",false)&&!getIntent().getBooleanExtra("stream_record",false)),
+            "--recvx_async_submit_worker="+(getIntent().getBooleanExtra("async_submit_worker",false) && !stream && !target30),
+            "--recvx_direct_upload="+(getIntent().getBooleanExtra("direct_upload",false) && !stream && !target30),
             "--recvx_cpu_constant_fastpath="+getIntent().getBooleanExtra("cpu_constant_fastpath",true),
             "--recvx_dynamic_ubo="+getIntent().getBooleanExtra("dynamic_ubo",true),
             "--recvx_disable_desktop_toasts="+getIntent().getBooleanExtra("disable_desktop_toasts",true),
@@ -339,7 +357,7 @@ public final class GameActivity extends SDLActivity {
             .append("\nAndroid API: ").append(Build.VERSION.SDK_INT).append("\n");
         try{data.append("App version: ").append(getPackageManager().getPackageInfo(getPackageName(),0).versionName).append('\n');}
         catch(Exception ignored){}
-        data.append("Performance mode index: ").append(getIntent().getIntExtra("perf_mode",25)).append('\n');
+        data.append("Performance mode index: ").append(getIntent().getIntExtra("perf_mode",26)).append('\n');
         data.append("Requested GPU turbo: ").append(getIntent().getBooleanExtra("gpu_turbo",false)).append('\n');
         data.append("GPU turbo reassert seconds: ").append(Math.max(0,Math.min(30,getIntent().getIntExtra("gpu_turbo_reassert_seconds",5)))).append('\n');
         for(String arg:args){

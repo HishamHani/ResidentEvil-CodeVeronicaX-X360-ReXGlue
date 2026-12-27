@@ -29,6 +29,25 @@ jobs:
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all tests/frame_budget_test.cpp -o /tmp/frame-test
           /tmp/frame-test
-      - name: Confirm private APK testing is available
-        if: github.event.repository.private == true
-        run: echo 'The Android workflow may upload a test APK to this private repository.'
+      - name: Test local module validation with synthetic files
+        run: |
+          javac -source 17 -target 17 -d "$RUNNER_TEMP/module-test" android/app/src/main/java/com/recvx/android/LocalModule.java tests/LocalModuleTest.java
+          java -ea -cp "$RUNNER_TEMP/module-test" com.recvx.android.LocalModuleTest
+      - name: Check out the runtime's SDL Java bindings
+        if: github.ref == 'refs/heads/android-040-frame-time'
+        uses: actions/checkout@v4
+        with:
+          repository: libsdl-org/SDL
+          ref: 8bf3b7215ad9fc3deb583c6a3a37c6c67f2e24e4
+          path: .sdl
+          persist-credentials: false
+          sparse-checkout: android-project/app/src/main/java
+      - name: Compile the Android launcher against the pinned SDL bindings
+        if: github.ref == 'refs/heads/android-040-frame-time'
+        run: |
+          sdk="$ANDROID_HOME/platforms/android-35/android.jar"
+          if [[ ! -e "$sdk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
+          fi
+          find .sdl/android-project/app/src/main/java android/app/src/main/java -name '*.java' > "$RUNNER_TEMP/sources"
+          javac -source 17 -target 17 -cp "$sdk" -d "$RUNNER_TEMP/launcher" @"$RUNNER_TEMP/sources"

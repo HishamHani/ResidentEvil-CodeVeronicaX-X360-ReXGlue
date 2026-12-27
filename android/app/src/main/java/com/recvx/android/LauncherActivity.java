@@ -16,7 +16,42 @@ import java.security.MessageDigest;
 import java.util.Locale;
 
 public final class LauncherActivity extends Activity {
-    private static final int PICK = 10, PICK_DRIVER = 11, PICK_DIRECT = 12;
+    private static final int PICK = 10, PICK_DRIVER = 11, PICK_DIRECT = 12, PICK_MODULE = 13;
+    private TextView moduleStatus;
+    private Button installedModule, selectModule;
+    private boolean builtInModule() {
+        return new File(getApplicationInfo().nativeLibraryDir, "librecvx.so").isFile();
+    }
+    private boolean moduleReady() {
+        return builtInModule() || LocalModule.ready(getNoBackupFilesDir());
+    }
+    private void linkModule(Uri selected) {
+        if (busy) return;
+        busy = true;
+        refresh();
+        moduleStatus.setText("Verifying the previous APK on this device…");
+        new Thread(() -> {
+            String problem = null;
+            try (InputStream in = selected == null
+                    ? new FileInputStream(getPackageManager().getApplicationInfo(
+                        LocalModule.PREVIOUS_PACKAGE, 0).sourceDir)
+                    : getContentResolver().openInputStream(selected)) {
+                LocalModule.install(in, getNoBackupFilesDir());
+            } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+                problem = "Previous app not found. Choose your 0.3.4.x APK or build ZIP.";
+            } catch (Exception e) {
+                problem = "Could not link this build. " + e.getMessage();
+            }
+            final String report = problem;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                busy = false;
+                refresh();
+                if (report != null) moduleStatus.setText(report);
+                else Toast.makeText(this, "Verified game module ready", Toast.LENGTH_SHORT).show();
+            });
+        }, "VerifyPreviousBuild").start();
+    }
     private TextView driverStatus;
     private CheckBox customDriver;
     private Button installDriver;
@@ -39,6 +74,7 @@ public final class LauncherActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        // New package installs have their own preferences. Never rewrite legacy settings.
         // Apply the new shader-test default once to existing installs too.
         // Do not override later manual changes or unrelated saved settings.
         android.content.SharedPreferences perfDefaults=getSharedPreferences("perf",0);
@@ -46,16 +82,40 @@ public final class LauncherActivity extends Activity {
             perfDefaults.edit().putBoolean("spirv_opt",true)
                 .putBoolean("spirv_layout_profile_v32_applied",true).apply();
         }
+        if (!perfDefaults.contains("mode")) {
+            perfDefaults.edit().putInt("mode", 26).putBoolean("pm4_bulk", true)
+                .putBoolean("native_rt_fast", true).putBoolean("skip_same_constants", true)
+                .putBoolean("async_shaders", false).putBoolean("record_split_2048", false)
+                .putBoolean("async_record", false).apply();
+        }
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(RecvxUi.BG);
-        TextView brand=new TextView(this);brand.setText("RECVX  /  FINAL EDITION");brand.setTextColor(RecvxUi.ACCENT);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
+        TextView brand=new TextView(this);brand.setText("RECVX  /  PERFORMANCE");brand.setTextColor(RecvxUi.ACCENT);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
         LinearLayout home=page(), graphics=page(), performance=page(), controls=page(), diagnostics=page();
         LinearLayout column=home;
-        heading(home,"Game library","Native ARM64  /  Vulkan  /  0.3.4.3");
+        heading(home,"Game library","Native ARM64  /  Vulkan  /  0.4.0 RC1");
         TextView title = new TextView(this);
         title.setText("RESIDENT EVIL\nCODE: Veronica X");
         title.setTextColor(RecvxUi.ACCENT); title.setTextSize(28);title.setTypeface(null,Typeface.BOLD);
         title.setPadding(dp(20),dp(28),dp(20),dp(28));title.setBackground(RecvxUi.round(this,RecvxUi.PANEL,20,RecvxUi.BORDER));
         column.addView(title);
+        if (!builtInModule()) {
+            LinearLayout setup = group(home, "1  /  Link a previous build");
+            moduleStatus = new TextView(this);
+            setup.addView(moduleStatus);
+            installedModule = new Button(this);
+            installedModule.setText("Use installed 0.3.4.x");
+            installedModule.setOnClickListener(v -> linkModule(null));
+            setup.addView(installedModule);
+            selectModule = new Button(this);
+            selectModule.setText("Choose previous APK or ZIP");
+            selectModule.setOnClickListener(v -> {
+                if (!busy) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_MODULE);
+            });
+            setup.addView(selectModule);
+            heading(home, "2  /  Game data", "Select your folder containing Default.xex and BHCV.");
+        }
         status = new TextView(this);
         status.setTextColor(0xffdddddd); status.setPadding(0,dp(16),0,dp(16));
         column.addView(status);
@@ -134,9 +194,9 @@ public final class LauncherActivity extends Activity {
             "Texture + constant reuse (recommended)", "Texture + constant reuse + 1024 draws",
             "Mobile Native (1300 draws)", "Mobile Native (no forced splits)",
             "Mobile Native (1024 draws)", "Mobile Native (4096 draws)",
-            "Native + texture / constant reuse (recommended)"};
+            "Native + texture / constant reuse", "Target 30 FPS • adaptive Vulkan"};
         mode.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, modes));
-        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",25))));
+        mode.setSelection(Math.min(modes.length-1, Math.max(0, getSharedPreferences("perf",0).getInt("mode",26))));
         column.addView(mode);
         CheckBox showFps=new CheckBox(this);
         showFps.setText("Show internal FPS overlay");
@@ -146,7 +206,7 @@ public final class LauncherActivity extends Activity {
         profileDraws.setText("Detailed draw timing (diagnostic; may reduce FPS)");
         profileDraws.setChecked(getSharedPreferences("perf",0).getBoolean("profile_draws",false));
         column.addView(profileDraws);
-        CheckBox gpuTimestamps=option(column,"gpu_timestamps","GPU submission timestamps (diagnostic)",false);
+        CheckBox gpuTimestamps=option(column,"gpu_timestamps","GPU timestamps (diagnostic, disables streaming)",false);
         Button advanced=new Button(this);advanced.setText("Show advanced engine settings");performance.addView(advanced);
         LinearLayout advancedBody=new LinearLayout(this);advancedBody.setOrientation(LinearLayout.VERTICAL);advancedBody.setVisibility(View.GONE);performance.addView(advancedBody);
         advanced.setOnClickListener(v->{boolean open=advancedBody.getVisibility()!=View.VISIBLE;advancedBody.setVisibility(open?View.VISIBLE:View.GONE);advanced.setText(open?"Hide advanced engine settings":"Show advanced engine settings");});
@@ -187,7 +247,7 @@ public final class LauncherActivity extends Activity {
         CheckBox nativeVerify=option(column,"native_renderer_verify","Verify native pipeline state against original (diagnostic)",false);
         CheckBox dynamicUbo=option(column,"dynamic_ubo","Dynamic uniform descriptors (Turnip only; ignored on Qualcomm stock)",true);
         CheckBox disableToasts=option(column,"disable_desktop_toasts","Suppress desktop achievement popups (reduce repeated presentation)",true);
-        CheckBox streamRecord=option(column,"stream_record","Streaming Vulkan recording (experimental; 256 KiB chunks)",false);
+        CheckBox streamRecord=option(column,"stream_record","Fixed 256 KiB streaming for other modes",false);
         CheckBox tileGuard=option(column,"tile_split_guard","Preserve active render pass at optional splits (experimental)",false);
         CheckBox parallelRecord=option(column,"async_record","Parallel Vulkan recording + submit (midframe preview)",true);
         CheckBox adaptiveRecord=option(column,"async_record_adaptive","Adaptive recording (reduce stalls; experimental)",true);
@@ -216,7 +276,7 @@ public final class LauncherActivity extends Activity {
         Spinner aniso=choice(column,"anisotropy","Anisotropic filtering",new String[]{"SDK default (4x eligible textures)","Original guest filtering (no override)","Disable anisotropy (lower quality)"},0);
         Button recommended=new Button(this);recommended.setText("Balanced • restore recommended");
         presets.addView(recommended);
-        recommended.setOnClickListener(v->{
+        Runnable restoreBase=()->{
             mode.setSelection(25);
             streamRecord.setChecked(false);tileGuard.setChecked(false);
             parallelRecord.setChecked(true);adaptiveRecord.setChecked(true);splitRecord.setChecked(true);
@@ -239,11 +299,29 @@ public final class LauncherActivity extends Activity {
             quickPoll.setChecked(false);memexport.setChecked(true);memexportEnabled.setChecked(true);
             pageRefresh.setChecked(true);depth.setChecked(false);budget.setSelection(0);aniso.setSelection(0);
             getSharedPreferences("perf",0).edit().putInt("mode",25).putBoolean("profile_draws",false).apply();
-            Toast.makeText(this,"Balanced profile restored. Driver and GPU clock choices unchanged.",Toast.LENGTH_SHORT).show();
+        };
+        recommended.setOnClickListener(v -> {
+            restoreBase.run();
+            Toast.makeText(this,"Balanced restored. Driver and GPU clocks unchanged.",Toast.LENGTH_SHORT).show();
+        });
+        Button target = new Button(this);
+        target.setText("Target 30 FPS • adaptive Vulkan");
+        presets.addView(target, 1);
+        target.setOnClickListener(v -> {
+            restoreBase.run();
+            mode.setSelection(26);
+            splitRecord.setChecked(false);
+            parallelRecord.setChecked(false);
+            pm4Bulk.setChecked(true);
+            rtFast.setChecked(true);
+            skipSame.setChecked(true);
+            async.setChecked(false);
+            getSharedPreferences("perf",0).edit().putInt("mode",26).apply();
+            Toast.makeText(this, "Adaptive recording selected for next launch.", Toast.LENGTH_SHORT).show();
         });
         Button heavy=new Button(this);heavy.setText("CPU-heavy • performance preview");presets.addView(heavy);
-        heavy.setOnClickListener(v->{recommended.performClick();mode.setSelection(23);splitRecord.setChecked(false);skipSame.setChecked(true);cpuFast.setChecked(true);uniformCache.setChecked(true);dynamicUbo.setChecked(false);parallelRecord.setChecked(true);adaptiveRecord.setChecked(true);getSharedPreferences("perf",0).edit().putInt("mode",23).apply();Toast.makeText(this,"CPU-heavy preview: 1024-draw splits and static uniform reuse. Restore Balanced if slower or incorrect.",Toast.LENGTH_LONG).show();});
-        TextView profileNote=new TextView(this);profileNote.setText("Balanced preserves the existing recommended settings. CPU-heavy is an unverified optimization profile for dense scenes; driver and GPU power choices remain yours.");presets.addView(profileNote);
+        heavy.setOnClickListener(v->{restoreBase.run();mode.setSelection(23);splitRecord.setChecked(false);skipSame.setChecked(true);cpuFast.setChecked(true);uniformCache.setChecked(true);dynamicUbo.setChecked(false);parallelRecord.setChecked(true);adaptiveRecord.setChecked(true);getSharedPreferences("perf",0).edit().putInt("mode",23).apply();Toast.makeText(this,"CPU-heavy preview: 1024-draw splits and static uniform reuse. Restore Balanced if slower or incorrect.",Toast.LENGTH_LONG).show();});
+        TextView profileNote=new TextView(this);profileNote.setText("Target 30 FPS is the default. It adapts recording to scene load. Compare with Balanced after shaders warm up. The actual frame rate depends on the device.");presets.addView(profileNote);
         Button noSplits=new Button(this);noSplits.setText("A/B: no forced midframe splits (mode 22)");column.addView(noSplits);
         noSplits.setOnClickListener(v->{
             mode.setSelection(22);splitRecord.setChecked(false);
@@ -273,8 +351,9 @@ public final class LauncherActivity extends Activity {
             uniformCache.setChecked(false);skipSame.setChecked(false);cpuFast.setChecked(false);submitWorker.setChecked(false);directUpload.setChecked(false);streamRecord.setChecked(false);tileGuard.setChecked(false);parallelRecord.setChecked(false);splitRecord.setChecked(false);pm4Bulk.setChecked(false);primitiveFast.setChecked(false);rtFast.setChecked(false);resolveLegacy.setChecked(false);spirvOpt.setChecked(false);threadProfile.setChecked(false);nativeRenderer.setChecked(true);nativeVerify.setChecked(false);material.setChecked(true);materialVerify.setChecked(false);dynamicUbo.setChecked(true);disableToasts.setChecked(true);
             Toast.makeText(this,"Reference profile: Fast Readbacks + dense memory. UMA is a separate synchronized test. System/Turnip and max clocks remain your choice.",Toast.LENGTH_LONG).show();
         });
-        TextView info=new TextView(this); info.setText("Balanced: 2048-draw split. CPU-heavy: 1024-draw split. Splits only occur at safe submission boundaries. Driver, Android scheduling and GPU timing can affect results."); info.setTextColor(0xffbcbcbc);column.addView(info);
+        TextView info=new TextView(this); info.setText("Target 30 uses 64–128 KiB chunks without forced splits. Balanced splits at 2048 draws and CPU-heavy at 1024, when safe."); info.setTextColor(0xffbcbcbc);column.addView(info);
         play.setOnClickListener(v -> {
+            if (busy || !moduleReady()) { refresh(); return; }
             File external=directGame();
             if(!getSharedPreferences("storage",0).getString("direct_path","").isEmpty()&&external==null){
                 refresh();return;
@@ -324,7 +403,7 @@ public final class LauncherActivity extends Activity {
                 .putExtra("driver_dir",customDriver.isChecked()?getSharedPreferences("driver",0).getString("dir",""):"")
                 .putExtra("driver_name",customDriver.isChecked()?getSharedPreferences("driver",0).getString("library",""):""));
         });
-        home.addView(play,3);
+        home.addView(play);
         column=diagnostics;heading(diagnostics,"Diagnostics","Export logs without game assets or saves.");
         column=group(diagnostics,"Export & troubleshooting");
         Button share=new Button(this); share.setText("Copy performance log");
@@ -350,7 +429,7 @@ public final class LauncherActivity extends Activity {
         column.addView(slider);
         column=home;
         TextView note = new TextView(this);
-        note.setText("Experimental build. Select the folder containing Default.xex and BHCV. Only your local files are used. No game files are included in this importer. Full gameplay, audio, controls and performance are unverified.");
+        note.setText("Test build. Use your own local game files. Select a profile in Speed and compare GAME FPS in the same scene. This installation keeps separate saves.");
         note.setTextColor(0xffbcbcbc); note.setPadding(0,dp(16),0,0); column.addView(note);
         LinearLayout[] pages={home,graphics,performance,controls,diagnostics};
         String[] labels={"Home","GPU","Speed","Touch","Logs"};
@@ -399,7 +478,14 @@ public final class LauncherActivity extends Activity {
             && new File(game(),".recvx-verified").isFile();
         File external=directGame();
         boolean wantsDirect=!getSharedPreferences("storage",0).getString("direct_path","").isEmpty();
-        play.setEnabled(!busy && (wantsDirect?external!=null:ready)); choose.setEnabled(!busy);
+        boolean module = moduleReady();
+        if (moduleStatus != null) {
+            installedModule.setEnabled(!busy);
+            selectModule.setEnabled(!busy);
+            if (!busy) moduleStatus.setText(module ? "Verified module linked. Your old app is unchanged." :
+                "Use your original 0.3.4 through 0.3.4.3 build. Only the game module is imported. Your saves stay in the previous app.");
+        }
+        play.setEnabled(module && !busy && (wantsDirect?external!=null:ready)); choose.setEnabled(!busy);
         direct.setEnabled(!busy&&android.os.Build.VERSION.SDK_INT>=30);local.setEnabled(!busy&&wantsDirect);
         String dir=getSharedPreferences("driver",0).getString("dir","");
         String library=getSharedPreferences("driver",0).getString("library","");
@@ -408,7 +494,7 @@ public final class LauncherActivity extends Activity {
         if(!installed)customDriver.setChecked(false);
         installDriver.setEnabled(!busy);
         driverStatus.setText(installed?"Installed: "+getSharedPreferences("driver",0).getString("name",library)+" (restart to change)":"System Qualcomm / Android Vulkan driver");
-        if(!busy)status.setText(wantsDirect?(external!=null?"Direct game folder ready. No copy required.":"Direct folder unavailable. Restore access or choose Import."):(ready?"Game folder imported. Ready for boot test.":"Select your extracted game folder (direct or import)."));
+        if(!busy)status.setText(wantsDirect?(external!=null?"Direct game folder ready. No copy required.":"Direct folder unavailable. Restore access or choose Import."):(ready?"Game folder verified.":"Select your extracted game folder (direct or import)."));
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);
@@ -416,6 +502,11 @@ public final class LauncherActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if (request == PICK_MODULE) {
+            if (result == RESULT_OK && data != null && data.getData() != null)
+                linkModule(data.getData());
+            return;
+        }
         if(request==PICK_DRIVER){
             if(result!=RESULT_OK||data==null||data.getData()==null||busy)return;
             Uri zip=data.getData();busy=true;refresh();driverStatus.setText("Importing driver ZIP...");

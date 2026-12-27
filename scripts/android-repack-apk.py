@@ -6,11 +6,16 @@ from pathlib import Path
 import sys
 import zipfile
 
-shell, stage, output = map(Path, sys.argv[1:])
+if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in ("0", "1")):
+    raise SystemExit("Usage: android-repack-apk.py shell stage output [runtime_only: 0 or 1]")
+shell, stage, output = map(Path, sys.argv[1:4])
 expected = {"librecvx.so", "librexruntime.so", "librexgpu-xenos.so",
             "libSDL3.so", "libc++_shared.so", "libadrenotools.so", "libmain_hook.so",
             "libhook_impl.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so"}
-assert {p.name for p in stage.glob("*.so")} == expected
+if sys.argv[4:] == ["1"]:
+    expected.remove("librecvx.so")
+if {p.name for p in stage.glob("*.so")} != expected:
+    raise SystemExit("Unexpected native library set")
 with zipfile.ZipFile(shell) as src, zipfile.ZipFile(output, "w", allowZip64=False) as dst:
     names = set(src.namelist())
     assert {"AndroidManifest.xml", "classes.dex"} <= names
