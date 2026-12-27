@@ -90,6 +90,17 @@ public final class LauncherActivity extends Activity {
                 .putBoolean("async_record", false).apply();
         }
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(RecvxUi.BG);
+        // Target SDK 35 draws edge to edge. Keep every navigation button
+        // reachable with either gesture or three-button system navigation.
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+                android.graphics.Insets safe = windowInsets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() |
+                    android.view.WindowInsets.Type.displayCutout());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return windowInsets;
+            });
+        }
         TextView brand=new TextView(this);brand.setText("RECVX  /  PERFORMANCE");brand.setTextColor(RecvxUi.ACCENT);brand.setTextSize(15);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(dp(20),dp(18),dp(20),dp(12));root.addView(brand);
         LinearLayout home=page(), graphics=page(), performance=page(), controls=page(), diagnostics=page();
         LinearLayout column=home;

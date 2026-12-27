@@ -25,10 +25,13 @@ def ui():
     return nodes
 
 
-def find(label):
+def find(label, button=False):
     for attempt in range(6):
         nodes = ui()
         for node in nodes:
+            if button and (node.get("class") != "android.widget.Button" or
+                           node.get("clickable") != "true"):
+                continue
             if label.lower() in node.get("text", "").lower():
                 return node
         if not nodes and attempt == 2:
@@ -39,7 +42,8 @@ def find(label):
 
 
 def tap(label):
-    node = find(label)
+    node = find(label, button=True)
+    print("Tapping", node.get("text"), node.get("bounds"))
     assert node.get("enabled") == "true", label
     click_node(node)
 
