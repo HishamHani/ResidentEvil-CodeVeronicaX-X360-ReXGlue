@@ -4,7 +4,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
+#include <cstring>
+#include <type_traits>
 
 namespace recvx_mobile {
 
@@ -18,24 +19,40 @@ class DescriptorTable {
     Handle handle{};
   };
   static constexpr std::size_t kBuckets = 16;
-  std::array<Entry, 2 * kBuckets> entries_{};
-  std::uint32_t valid_ = 0;
-  std::uint16_t victim_ = 0;
-  unsigned last_ = 0;
+  static constexpr unsigned kCapacity = 32;
+  std::array<Entry, kCapacity> entries_{};
+  // Each bit names one of the 32 live slots. Colliding keys share a mask
+  // and never evict each other early. Every slot remains fully usable.
+  std::array<std::uint32_t, kBuckets> masks_{};
+  std::array<std::uint8_t, kCapacity> buckets_{};
+  unsigned used_ = 0, next_ = 0, last_ = 0;
+
+  template <class Buffer>
+  static std::uint64_t BufferKey(Buffer value) {
+    if constexpr (std::is_pointer_v<Buffer>) {
+      return reinterpret_cast<std::uintptr_t>(value);
+    } else {
+      return static_cast<std::uint64_t>(value);
+    }
+  }
 
   static unsigned Bucket(const Info* src) {
     std::uint64_t key = 0;
     for (std::size_t i = 0; i < Count; ++i) {
       const auto& v = src[i];
-      const auto buffer = std::hash<decltype(v.buffer)>{}(v.buffer);
+      const auto buffer = BufferKey(v.buffer);
       key = key * 131 + buffer + v.offset * 17 + v.range;
     }
     return unsigned(((key ^ (key >> 33)) * UINT64_C(0x9e3779b97f4a7c15)) >> 60);
   }
 
   bool Match(unsigned slot, const Info* src) const {
-    if (!(valid_ & (UINT32_C(1) << slot))) return false;
     const auto& key = entries_[slot].infos;
+    // The ARM64 Vulkan binding tuple has no padding. Use a fixed-size
+    // comparison there and a field-by-field check on other layouts.
+    if constexpr (std::has_unique_object_representations_v<Info>) {
+      return std::memcmp(key.data(), src, sizeof(Info) * Count) == 0;
+    }
     for (std::size_t i = 0; i < Count; ++i) {
       if (key[i].buffer != src[i].buffer || key[i].offset != src[i].offset ||
           key[i].range != src[i].range) return false;
@@ -44,29 +61,52 @@ class DescriptorTable {
   }
 
  public:
-  void Clear() { valid_ = victim_ = last_ = 0; }
+  void Clear() {
+    masks_.fill(0);
+    used_ = next_ = last_ = 0;
+  }
 
   Handle Find(const Info* src) {
-    if (!valid_) return {};
+    if (!used_) return {};
     if (Match(last_, src)) return entries_[last_].handle;
-    const unsigned first = 2 * Bucket(src);
-    for (unsigned slot = first; slot < first + 2; ++slot) {
-      if (slot != last_ && Match(slot, src)) {
+    // A single page or a small repeating set is usual with dynamic offsets.
+    if (used_ <= 4) {
+      for (unsigned slot = 0; slot < used_; ++slot) {
+        if (slot != last_ && Match(slot, src)) {
+          last_ = slot;
+          return entries_[slot].handle;
+        }
+      }
+      return {};
+    }
+    auto mask = masks_[Bucket(src)] & ~(UINT32_C(1) << last_);
+    while (mask) {
+      const auto slot = static_cast<unsigned>(__builtin_ctz(mask));
+      if (Match(slot, src)) {
         last_ = slot;
         return entries_[slot].handle;
       }
+      mask &= mask - 1;
     }
     return {};
   }
 
   // Only inserted on a lookup miss after a successful descriptor write.
   void Insert(const Info* src, Handle handle) {
+    const unsigned slot = next_;
+    const auto bit = UINT32_C(1) << slot;
+    if (used_ == kCapacity) {
+      masks_[buckets_[slot]] &= ~bit;
+    } else {
+      ++used_;
+    }
     const unsigned b = Bucket(src);
-    last_ = 2 * b + ((victim_ >> b) & 1u);
-    victim_ ^= std::uint16_t(1u << b);
-    std::copy_n(src, Count, entries_[last_].infos.begin());
-    entries_[last_].handle = handle;
-    valid_ |= UINT32_C(1) << last_;
+    buckets_[slot] = static_cast<std::uint8_t>(b);
+    masks_[b] |= bit;
+    std::copy_n(src, Count, entries_[slot].infos.begin());
+    entries_[slot].handle = handle;
+    last_ = slot;
+    next_ = (slot + 1) % kCapacity;
   }
 };
 
