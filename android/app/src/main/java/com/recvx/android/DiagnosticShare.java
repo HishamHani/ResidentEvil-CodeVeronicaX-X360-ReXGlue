@@ -135,6 +135,10 @@ public final class DiagnosticShare extends ContentProvider {
             copySnapshot(zip,new File(logs,"gpu-clocks.log"),"gpu-clocks.log");
             copySnapshot(zip,new File(logs,"driver-loader.log"),"driver-loader.log");
             copySnapshot(zip,new File(logs,"session-settings.txt"),"session-settings.txt");
+            for (int mode : new int[]{26, 25, -1}) {
+                String file = FrameTrial.name(mode);
+                copySnapshot(zip, new File(logs, file), file);
+            }
             zip.putNextEntry(new ZipEntry("export-info.txt"));
             String info="RECVX diagnostic snapshot\nExport UTC epoch ms: "+System.currentTimeMillis()+
                 "\nFull available logs at export time. Active logs may grow during export.\n"+
@@ -164,6 +168,8 @@ public final class DiagnosticShare extends ContentProvider {
                 StringBuilder perf=new StringBuilder();
                 for(String line:data.split("\\r?\\n"))if(line.contains("RECVX PERF:"))perf.append(line).append('\n');
                 String report=boot.toString()+(perf.length()>0?perf.toString():data);
+                String trials = FrameTrial.recent(log.getParentFile());
+                if (!trials.isEmpty()) report += "\nLast completed GAME tests by profile\n" + trials;
                 File clockLog=new File(activity.getFilesDir(),"logs/gpu-clocks.log");
                 if(clockLog.isFile())try(java.io.RandomAccessFile cf=new java.io.RandomAccessFile(clockLog,"r")){
                     long clockLength=cf.length();long offset=Math.max(0,clockLength-8192);cf.seek(offset);

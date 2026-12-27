@@ -29,10 +29,11 @@ jobs:
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all tests/frame_budget_test.cpp -o /tmp/frame-test
           /tmp/frame-test
-      - name: Test local module validation with synthetic files
+      - name: Test local module validation and GAME FPS sampling with synthetic inputs
         run: |
-          javac -source 17 -target 17 -d "$RUNNER_TEMP/module-test" android/app/src/main/java/com/recvx/android/LocalModule.java tests/LocalModuleTest.java
+          javac -source 17 -target 17 -d "$RUNNER_TEMP/module-test" android/app/src/main/java/com/recvx/android/{LocalModule,FrameTrial}.java tests/{LocalModule,FrameTrial}Test.java
           java -ea -cp "$RUNNER_TEMP/module-test" com.recvx.android.LocalModuleTest
+          java -ea -cp "$RUNNER_TEMP/module-test" com.recvx.android.FrameTrialTest
       - name: Check out the runtime's SDL Java bindings
         if: github.ref == 'refs/heads/android-040-frame-time'
         uses: actions/checkout@v4

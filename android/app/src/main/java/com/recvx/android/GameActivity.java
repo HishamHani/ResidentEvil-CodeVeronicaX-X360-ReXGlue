@@ -95,6 +95,7 @@ public final class GameActivity extends SDLActivity {
     }
     private void showSettings(){
         if(touch==null||editorBar!=null||(settingsDialog!=null&&settingsDialog.isShowing()))return;
+        cancelTrial();
         touch.releaseAll();
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(8),dp(18),dp(8));
         TextView title=new TextView(this);title.setText("TOUCH CONTROLS");title.setTextSize(15);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setTextColor(RecvxUi.ACCENT);box.addView(title);
@@ -108,6 +109,18 @@ public final class GameActivity extends SDLActivity {
         reset.setOnClickListener(v->{touch.resetLayout();settingsDialog.dismiss();showSettings();});
         TextView perf=new TextView(this);perf.setText("PERFORMANCE & DIAGNOSTICS");perf.setTextSize(15);perf.setTypeface(null,android.graphics.Typeface.BOLD);perf.setTextColor(RecvxUi.ACCENT);box.addView(perf);
         check(box,"Show GAME / PRESENT FPS and frame time",showFps,(b,v)->setFpsVisible(v));
+        Button test = new Button(this);
+        test.setText("Measure GAME FPS for 60s");
+        box.addView(test);
+        test.setOnClickListener(v -> {
+            settingsDialog.dismiss();
+            trial = new FrameTrial();
+            fps.setVisibility(View.VISIBLE);
+            startFps();
+        });
+        TextView hint = new TextView(this);
+        hint.setText("Play the same scene for one minute. Opening MENU or leaving the game cancels the test. Results appear in Logs.");
+        box.addView(hint);
         if(Build.VERSION.SDK_INT>=29)check(box,"Request GPU turbo (thermal protection remains active)",turboRequested,(b,v)->{turboRequested=v;logTurbo("live_setting requested="+v);refreshTurbo();});
         Button export=new Button(this);export.setText("Save Full Diagnostics (ZIP)");box.addView(export);export.setOnClickListener(v->{settingsDialog.dismiss();DiagnosticShare.saveToDownloads(this);});
         Button copy=new Button(this);copy.setText("Copy performance log");box.addView(copy);copy.setOnClickListener(v->{settingsDialog.dismiss();DiagnosticShare.copyPerformance(this);});
@@ -128,6 +141,45 @@ public final class GameActivity extends SDLActivity {
     private final Handler fpsHandler = new Handler(Looper.getMainLooper());
     private long lastGuest=-1, lastHost=-1, lastTime=0;
     private boolean fpsRunning;
+    private FrameTrial trial;
+    private void cancelTrial() {
+        if (trial == null) return;
+        trial = null;
+        if (!showFps) {
+            stopFps();
+            fps.setVisibility(View.GONE);
+        }
+    }
+    private void measure(long now, long guest, long host) {
+        if (trial == null || !hasWindowFocus()) return;
+        FrameTrial.State state = trial.update(now, guest, host);
+        if (state == FrameTrial.State.ACTIVE) {
+            fps.append("  |  TEST " + trial.secondsLeft() + "s");
+            return;
+        }
+        if (state == FrameTrial.State.INVALID) {
+            cancelTrial();
+            android.widget.Toast.makeText(this, "Frame counters reset. Start a new test.", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int mode = getIntent().getIntExtra("perf_mode", 26);
+        String result = trial.report(mode);
+        cancelTrial();
+        java.io.File logs = new java.io.File(getFilesDir(), "logs");
+        new Thread(() -> {
+            try {
+                FrameTrial.save(logs, mode, result);
+                runOnUiThread(() -> showResult(result));
+            } catch (java.io.IOException e) {
+                runOnUiThread(() -> showResult(result + "\nUnable to save to Logs."));
+            }
+        }, "SaveFrameTrial").start();
+    }
+    private void showResult(String result) {
+        if (isDestroyed() || isFinishing()) return;
+        new AlertDialog.Builder(this).setTitle("GAME FPS test").setMessage(result)
+            .setPositiveButton("Close", null).show();
+    }
     private static native long nativeFrameCount(boolean host);
     // Result: 1 = request sent to void AdrenoTools function (not verified),
     // 0 = native game not ready / no active request, -1 = loader unavailable.
@@ -209,16 +261,18 @@ public final class GameActivity extends SDLActivity {
                     double game=(guest-lastGuest)/dt;
                     fps.setText(String.format(Locale.US,"GAME %.1f FPS  |  HOST %.1f  |  %s ms",game,(host-lastHost)/dt,game>0?String.format(Locale.US,"%.1f",1000/game):"—"));
                 } else fps.setText("GAME — FPS  |  PRESENT —");
+                measure(now, guest, host);
                 lastGuest=guest;lastHost=host;lastTime=now;
             } catch(UnsatisfiedLinkError e) {
                 fps.setText("FPS unavailable");
+                cancelTrial();
                 fpsRunning=false;return;
             }
-            fpsHandler.postDelayed(this,1000);
+            if (fpsRunning) fpsHandler.postDelayed(this,1000);
         }
     };
     private void startFps(){
-        if(fps==null||fpsRunning||!showFps)return;
+        if(fps==null||fpsRunning||(!showFps && trial==null))return;
         lastGuest=lastHost=-1;lastTime=0;fpsRunning=true;
         fpsHandler.post(sampleFps);
     }
@@ -426,8 +480,10 @@ public final class GameActivity extends SDLActivity {
     @Override protected void onResume(){super.onResume();if(inputManager!=null&&!listening){inputManager.registerInputDeviceListener(deviceListener,new Handler(Looper.getMainLooper()));listening=true;}refreshTouchVisibility();startFps();turboResumed=true;refreshTurbo();}
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);refreshTurbo();
+        if (!focused) cancelTrial();
     }
     @Override protected void onPause(){
+        cancelTrial();
         turboResumed=false;turboHandler.removeCallbacks(checkTurbo);releaseTurbo("pause");
         if(listening){inputManager.unregisterInputDeviceListener(deviceListener);listening=false;}
         stopFps();if(touch!=null)touch.releaseAll();super.onPause();

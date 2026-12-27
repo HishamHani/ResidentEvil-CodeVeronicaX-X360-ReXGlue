@@ -18,6 +18,7 @@ import java.util.Locale;
 public final class LauncherActivity extends Activity {
     private static final int PICK = 10, PICK_DRIVER = 11, PICK_DIRECT = 12, PICK_MODULE = 13;
     private TextView moduleStatus;
+    private TextView testResults;
     private Button installedModule, selectModule;
     private boolean builtInModule() {
         return new File(getApplicationInfo().nativeLibraryDir, "librecvx.so").isFile();
@@ -405,6 +406,10 @@ public final class LauncherActivity extends Activity {
         });
         home.addView(play);
         column=diagnostics;heading(diagnostics,"Diagnostics","Export logs without game assets or saves.");
+        LinearLayout trials = group(diagnostics, "Last 60s tests by profile");
+        testResults = new TextView(this);
+        testResults.setTextIsSelectable(true);
+        trials.addView(testResults);
         column=group(diagnostics,"Export & troubleshooting");
         Button share=new Button(this); share.setText("Copy performance log");
         share.setOnClickListener(v -> {
@@ -474,6 +479,10 @@ public final class LauncherActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();if(play!=null&&driverStatus!=null)refresh();}
     private void refresh() {
+        if (testResults != null) {
+            String recent = FrameTrial.recent(new File(getFilesDir(), "logs"));
+            testResults.setText(recent.isEmpty() ? "During gameplay open MENU and select Measure GAME FPS for 60s." : recent);
+        }
         boolean ready = new File(game(),"Default.xex").isFile() && new File(game(),"BHCV").isDirectory()
             && new File(game(),".recvx-verified").isFile();
         File external=directGame();
