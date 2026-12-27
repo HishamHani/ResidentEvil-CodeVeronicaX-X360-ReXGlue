@@ -30,6 +30,13 @@ jobs:
           /tmp/frame
           g++ -D__ANDROID__ -std=c++17 -Wall -Wextra -Werror tests/mobile_roles_test.cpp -o /tmp/roles
           /tmp/roles
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - name: Install pinned Android toolchain
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -38,7 +45,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - name: Reuse native libraries for Java-only changes
         id: native
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             out/android-runtime/build/jniLibs
@@ -71,13 +78,14 @@ jobs:
           test ! -e "$stage/librecvx.so"
           test ! -e game/Default.xex
           test -s .deps/rexglue-sdk/thirdparty/sdl3/android-project/app/src/main/java/org/libsdl/app/SDLActivity.java
-      - uses: actions/setup-java@v4
+      - name: Cache verified ARM64 runtime and SDL Java bindings
+        if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+          key: ${{ steps.native.outputs.cache-primary-key }}
+          path: |
+            out/android-runtime/build/jniLibs
+            .deps/rexglue-sdk/thirdparty/sdl3/android-project/app/src/main/java
       - name: Package and verify the standalone runtime
         run: |
           bash scripts/android-package-apk.sh --runtime-apk
