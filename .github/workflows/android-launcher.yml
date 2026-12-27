@@ -1,0 +1,60 @@
+name: Android launcher smoke test
+on:
+  push:
+    branches: [android-040-frame-time]
+    paths:
+      - 'android/app/**'
+      - 'tests/android_launcher_smoke.py'
+      - '.github/workflows/android-launcher.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: libsdl-org/SDL
+          ref: 8bf3b7215ad9fc3deb583c6a3a37c6c67f2e24e4
+          path: .deps/rexglue-sdk/thirdparty/sdl3
+          persist-credentials: false
+          sparse-checkout: android-project/app/src/main/java
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare Android 15 emulator and launcher
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "$image"
+          echo no | avdmanager create avd --force -n launcher -k "$image" -d pixel_6
+          gradle -p android --no-daemon -PrecvxShellOnly assembleDebug
+      - name: Exercise launcher UI without any game or native libraries
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          adb start-server
+          emulator -avd launcher -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 180 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          adb shell wm density 320
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb install -t android/app/build/outputs/apk/debug/app-debug.apk
+          python3 tests/android_launcher_smoke.py || { adb logcat -d -b crash | tail -70; exit 1; }
