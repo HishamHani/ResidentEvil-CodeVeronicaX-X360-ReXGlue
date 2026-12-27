@@ -14,22 +14,37 @@ def adb(*args):
 def ui():
     adb("shell", "uiautomator", "dump", "/sdcard/launcher.xml")
     root = ET.fromstring(adb("shell", "cat", "/sdcard/launcher.xml"))
-    return [node for node in root.iter("node") if node.get("package") == APP]
+    nodes = [node for node in root.iter("node") if node.get("package") == APP]
+    if not nodes:
+        print("Foreground window", [(node.get("package"), node.get("text"))
+                                     for node in root.iter("node") if node.get("text")][:20])
+        for node in root.iter("node"):
+            if node.get("package") == "android" and node.get("text", "").lower() == "wait":
+                click_node(node)
+                break
+    return nodes
 
 
 def find(label):
-    for attempt in range(4):
+    for attempt in range(6):
         nodes = ui()
         for node in nodes:
             if label.lower() in node.get("text", "").lower():
                 return node
-        time.sleep(0.5)
+        if not nodes and attempt == 2:
+            adb("shell", "wm", "dismiss-keyguard")
+            launch()
+        time.sleep(0.8)
     raise AssertionError((label, [node.get("text") for node in nodes]))
 
 
 def tap(label):
     node = find(label)
     assert node.get("enabled") == "true", label
+    click_node(node)
+
+
+def click_node(node):
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
     time.sleep(0.5)
@@ -46,9 +61,17 @@ def check_profile(expected):
     raise AssertionError("Profile save failed")
 
 
-def start():
+def launch():
     output = adb("shell", "am", "start", "-W", "-n", APP + "/com.recvx.android.LauncherActivity")
+    print(output)
     assert "Status: ok" in output, output
+
+
+def start():
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    launch()
+    time.sleep(2)
     find("Use installed 0.3.4.x")
 
 

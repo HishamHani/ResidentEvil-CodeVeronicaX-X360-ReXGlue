@@ -69,10 +69,19 @@ jobs:
           done
           timeout 30 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
-          adb shell input keyevent 82
+          timeout 120 bash -c 'until adb shell getprop init.svc.bootanim | grep -q stopped; do sleep 2; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell input keyevent KEYCODE_HOME
           adb shell wm density 320
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb install -t android/app/build/outputs/apk/debug/app-debug.apk
-          python3 tests/android_launcher_smoke.py || { adb logcat -d -b crash | tail -70; exit 1; }
+          sleep 8
+          python3 -u tests/android_launcher_smoke.py || {
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+            adb logcat -d -b crash | tail -70
+            adb logcat -d ActivityTaskManager:I '*:S' | tail -22
+            exit 1
+          }
