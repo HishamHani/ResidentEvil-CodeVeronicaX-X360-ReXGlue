@@ -14,7 +14,10 @@ def once(rel,old,new):
     if s.count(old)!=1: raise SystemExit(f"Unexpected descriptor anchor: {rel}: {old!r}")
     p.write_text(s.replace(old,new,1))
 
+(sdk / "include/rex/recvx_frame_budget.h").write_text(
+    (Path(__file__).resolve().parents[1] / "android/runtime/frame_budget.h").read_text())
 p="include/rex/graphics/vulkan/command_processor.h"
+once(p, "#include <array>", "#include <array>\n#include <rex/recvx_frame_budget.h>")
 once(p,"  std::array<std::vector<RecvXTextureSet>, 2> recvx_texture_sets_;","""  std::array<std::vector<RecvXTextureSet>, 2> recvx_texture_sets_;
   struct RecvXUniformEntry {
     VkDescriptorBufferInfo info{};
@@ -22,11 +25,10 @@ once(p,"  std::array<std::vector<RecvXTextureSet>, 2> recvx_texture_sets_;",""" 
   };
   std::array<std::vector<RecvXUniformEntry>, SpirvShaderTranslator::kConstantBufferCount>
       recvx_uniform_cache_;
-  struct RecvXConstantsSet {
-    std::array<VkDescriptorBufferInfo, SpirvShaderTranslator::kConstantBufferCount> infos;
-    VkDescriptorSet set = VK_NULL_HANDLE;
-  };
-  std::vector<RecvXConstantsSet> recvx_constants_sets_;""")
+  std::array<size_t, 2> recvx_texture_next_{};
+  std::array<size_t, SpirvShaderTranslator::kConstantBufferCount> recvx_uniform_next_{};
+  recvx_mobile::DescriptorTable<VkDescriptorBufferInfo, VkDescriptorSet,
+                                SpirvShaderTranslator::kConstantBufferCount> recvx_constants_sets_;""")
 p="src/graphics/vulkan/command_processor.cpp"
 once(p,'REXCVAR_DEFINE_BOOL(recvx_reuse_constants, false, "GPU/Vulkan",','''REXCVAR_DEFINE_BOOL(recvx_immutable_uniform_cache, false, "GPU/Vulkan",
                     "Reuse byte-identical immutable uniform blocks and descriptor sets within a submission");
@@ -39,7 +41,9 @@ once(p,"  uint64_t texture_set_hits = 0;","""  uint64_t texture_set_hits = 0;
   uint64_t constant_set_hits = 0;""")
 once(p,"    for (auto& sets : recvx_texture_sets_) sets.clear();","""    for (auto& sets : recvx_texture_sets_) sets.clear();
     for (auto& blocks : recvx_uniform_cache_) blocks.clear();
-    recvx_constants_sets_.clear();""")
+    recvx_constants_sets_.Clear();
+    recvx_texture_next_.fill(0);
+    recvx_uniform_next_.fill(0);""")
 once(p,"    recvx_stats = {};","""    REXGPU_INFO("RECVX PERF: uniform_checks/frame={:.1f} uniform_hits/frame={:.1f} uniform_bytes_avoided/frame={:.1f} constant_set_checks/frame={:.1f} constant_set_hits/frame={:.1f}",
                 double(recvx_stats.uniform_checks) / swaps,
                 double(recvx_stats.uniform_hits) / swaps,
@@ -67,8 +71,11 @@ once(p,"    // System constants.\n    if (!(current_constant_buffers_up_to_date_
       if (!mapping) return false;
       info.range = VkDeviceSize(size);
       std::memcpy(mapping, data, size);
-      if (entries.size() >= 8) entries.erase(entries.begin());
-      auto& entry = entries.emplace_back();
+      // Rotate metadata in place. Preserve storage for each byte comparison.
+      auto& cursor = recvx_uniform_next_[slot];
+      if (entries.size() < 8) entries.emplace_back();
+      auto& entry = entries[cursor];
+      cursor = (cursor + 1) % 8;
       entry.info = info;
       const auto* bytes = static_cast<const uint8_t*>(data);
       entry.bytes.assign(bytes, bytes + size);
@@ -119,35 +126,19 @@ once(p,"  // Constant buffers.\n  if (!(current_graphics_descriptor_set_values_u
   const bool recvx_uniform_reuse = REXCVAR_GET(recvx_immutable_uniform_cache);
   if (recvx_uniform_reuse && !(current_graphics_descriptor_set_values_up_to_date_ & recvx_constants_bit)) {
     ++recvx_stats.constant_set_checks;
-    for (auto it = recvx_constants_sets_.rbegin(); it != recvx_constants_sets_.rend(); ++it) {
-      bool same = true;
-      for (uint32_t i = 0; i < SpirvShaderTranslator::kConstantBufferCount; ++i) {
-        const auto& a = it->infos[i];
-        const auto& b = current_constant_buffer_infos_[i];
-        if (a.buffer != b.buffer || a.offset != b.offset || a.range != b.range) {
-          same = false; break;
-        }
-      }
-      if (same) {
-        current_graphics_descriptor_sets_[SpirvShaderTranslator::kDescriptorSetConstants] = it->set;
-        current_graphics_descriptor_set_values_up_to_date_ |= recvx_constants_bit;
-        // The cached descriptor may differ from the set currently bound in
-        // this command buffer. Force a rebind; never change an in-flight set.
-        current_graphics_descriptor_sets_bound_up_to_date_ &= ~recvx_constants_bit;
-        ++recvx_stats.constant_set_hits;
-        break;
-      }
+    if (auto cached = recvx_constants_sets_.Find(current_constant_buffer_infos_)) {
+      current_graphics_descriptor_sets_[SpirvShaderTranslator::kDescriptorSetConstants] = cached;
+      current_graphics_descriptor_set_values_up_to_date_ |= recvx_constants_bit;
+      current_graphics_descriptor_sets_bound_up_to_date_ &= ~recvx_constants_bit;
+      ++recvx_stats.constant_set_hits;
     }
   }
 #endif
   if (!(current_graphics_descriptor_set_values_up_to_date_ &""")
 once(p,"  // Only make valid if all descriptor sets have been allocated and written","""#if REX_PLATFORM_ANDROID
   if (recvx_uniform_reuse && (write_descriptor_set_bits & recvx_constants_bit)) {
-    if (recvx_constants_sets_.size() >= 32) recvx_constants_sets_.erase(recvx_constants_sets_.begin());
-    auto& entry = recvx_constants_sets_.emplace_back();
-    for (uint32_t i = 0; i < SpirvShaderTranslator::kConstantBufferCount; ++i)
-      entry.infos[i] = current_constant_buffer_infos_[i];
-    entry.set = current_graphics_descriptor_sets_[SpirvShaderTranslator::kDescriptorSetConstants];
+    recvx_constants_sets_.Insert(current_constant_buffer_infos_,
+        current_graphics_descriptor_sets_[SpirvShaderTranslator::kDescriptorSetConstants]);
   }
 #endif
   // Only make valid if all descriptor sets have been allocated and written""")

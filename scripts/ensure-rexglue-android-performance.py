@@ -695,12 +695,14 @@ once(p, """  // Write the new descriptor sets.
     auto& sets = recvx_texture_sets_[stage];
     // Cache metadata only. Descriptor sets remain owned by the existing
     // frame-retirement queues even when the metadata is evicted.
-    if (sets.size() >= 8) sets.erase(sets.begin());
-    auto& cached = sets.emplace_back();
+    auto& cursor = recvx_texture_next_[stage];
+    if (sets.size() < 8) sets.emplace_back();
+    auto& cached = sets[cursor];
+    recvx_texture_last_hit_[stage] = cursor;
+    cursor = (cursor + 1) % 8;
     cached.layout = layout;
     cached.set = current_graphics_descriptor_sets_[set_index];
     cached.texture_count = textures;
-    recvx_texture_last_hit_[stage] = sets.size() - 1;
     cached.infos.assign(descriptor_write_image_info_.begin() + offset,
                         descriptor_write_image_info_.begin() + offset + textures + samplers);
   };

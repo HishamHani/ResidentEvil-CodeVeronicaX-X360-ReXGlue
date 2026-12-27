@@ -1,0 +1,72 @@
+name: RECVX 0.4.0 Android runtime
+on:
+  push:
+    branches: [android-040-frame-time]
+    paths:
+      - 'android/**'
+      - 'scripts/**'
+      - '.github/workflows/android-040.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: recvx-runtime-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the frame budget and topology
+        run: |
+          test ! -f game/Default.xex
+          test ! -f generated/default/recvx_init.h
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror tests/frame_budget_test.cpp -o /tmp/frame
+          /tmp/frame
+          g++ -D__ANDROID__ -std=c++17 -Wall -Wextra -Werror tests/mobile_roles_test.cpp -o /tmp/roles
+          /tmp/roles
+      - name: Install pinned Android toolchain
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then sdkmanager="$(command -v sdkmanager)"; fi
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Reuse native libraries for Java-only changes
+        id: native
+        uses: actions/cache@v4
+        with:
+          path: |
+            out/android-runtime/build/jniLibs
+            .deps/rexglue-sdk/thirdparty/sdl3/android-project/app/src/main/java
+          key: arm64-r28c-v1-${{ hashFiles('android/runtime/**', 'scripts/common.sh', 'scripts/ensure-*.py', 'scripts/android-build-*.sh') }}
+      - name: Fetch pinned SDK and runtime dependencies
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          source scripts/common.sh
+          sdk="$PWD/.deps/rexglue-sdk"
+          git init --quiet "$sdk"
+          git -C "$sdk" remote add origin "$RECVX_REXGLUE_REPOSITORY"
+          git -C "$sdk" fetch --no-tags --depth=1 origin "$RECVX_REXGLUE_COMMIT"
+          git -C "$sdk" checkout --detach FETCH_HEAD
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$RECVX_REXGLUE_COMMIT"
+          git -C "$sdk" submodule update --init --recursive --jobs 4
+          python3 scripts/ensure-rexglue-timerqueue-blocking-wait.py "$sdk"
+          python3 scripts/ensure-disruptorplus-blocking-wait-fix.py "$sdk"
+      - name: Compile Android ARM64 runtime, SDL and Vulkan without game code
+        if: steps.native.outputs.cache-hit != 'true'
+        env:
+          RECVX_NDK_JOBS: '3'
+        run: bash scripts/android-build-runtime.sh --runtime-apk
+      - name: Verify runtime staging
+        run: |
+          stage=out/android-runtime/build/jniLibs/arm64-v8a
+          test -s "$stage/librexgpu-xenos.so"
+          test -s "$stage/librexruntime.so"
+          test -s "$stage/libSDL3.so"
+          test ! -e "$stage/librecvx.so"
+          test ! -e game/Default.xex

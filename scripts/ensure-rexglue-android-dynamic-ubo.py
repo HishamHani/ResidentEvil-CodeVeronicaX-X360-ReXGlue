@@ -18,11 +18,8 @@ once(p,"  static const VkDescriptorPoolSize kDescriptorPoolSizeUniformBuffer;","
   static const VkDescriptorPoolSize kRecvXDynamicUniformPoolSize;
   ui::vulkan::LinkedTypeDescriptorSetAllocator recvx_dynamic_uniform_allocator_;
   bool recvx_dynamic_ubo_ = false;
-  struct RecvXDynamicSet {
-    std::array<VkDescriptorBufferInfo, SpirvShaderTranslator::kConstantBufferCount> infos;
-    VkDescriptorSet set = VK_NULL_HANDLE;
-  };
-  std::vector<RecvXDynamicSet> recvx_dynamic_sets_;""")
+  recvx_mobile::DescriptorTable<VkDescriptorBufferInfo, VkDescriptorSet,
+                                SpirvShaderTranslator::kConstantBufferCount> recvx_dynamic_sets_;""")
 p="src/graphics/vulkan/command_processor.cpp"
 once(p,"#include <chrono>","#include <chrono>\n#include <cstring>\n#if defined(__ANDROID__)\n#include <sched.h>\n#include <time.h>\n#endif")
 once(p,"  static thread_local unsigned swaps = 0;","""  static thread_local unsigned swaps = 0;
@@ -77,8 +74,8 @@ once(p,"  // Guest draw constants.\n  VkDescriptorSetLayoutBinding","""  // Gues
 once(p,"    constants_binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;","""    constants_binding.descriptorType = recvx_dynamic_ubo_
         ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;""")
 once(p,"    recvx_texture_last_hit_.fill(0);","""    recvx_texture_last_hit_.fill(0);
-    recvx_dynamic_sets_.clear();""")
-once(p,"  transient_descriptor_allocator_uniform_buffer_.Reset();","""  recvx_dynamic_sets_.clear();
+    recvx_dynamic_sets_.Clear();""")
+once(p,"  transient_descriptor_allocator_uniform_buffer_.Reset();","""  recvx_dynamic_sets_.Clear();
   recvx_dynamic_uniform_allocator_.Reset();
   transient_descriptor_allocator_uniform_buffer_.Reset();""")
 once(p,"  const bool recvx_uniform_reuse = REXCVAR_GET(recvx_immutable_uniform_cache);","""  const bool recvx_uniform_reuse = !recvx_dynamic_ubo_ && REXCVAR_GET(recvx_immutable_uniform_cache);""")
@@ -97,26 +94,15 @@ once(p,"  // Constant buffers.\n#if REX_PLATFORM_ANDROID\n  const uint32_t recvx
 #if REX_PLATFORM_ANDROID
     const uint32_t bit = UINT32_C(1) << SpirvShaderTranslator::kDescriptorSetConstants;
     if (!(current_graphics_descriptor_set_values_up_to_date_ & bit)) {
-      for (auto it = recvx_dynamic_sets_.rbegin(); it != recvx_dynamic_sets_.rend(); ++it) {
-        bool same = true;
-        for (uint32_t i = 0; i < SpirvShaderTranslator::kConstantBufferCount; ++i) {
-          const auto& a = it->infos[i];
-          const auto& b = recvx_base_infos[i];
-          if (a.buffer != b.buffer || a.offset != b.offset || a.range != b.range) {
-            same = false; break;
-          }
-        }
-        if (same) {
-          current_graphics_descriptor_sets_[SpirvShaderTranslator::kDescriptorSetConstants] = it->set;
-          current_graphics_descriptor_set_values_up_to_date_ |= bit;
-          // Dynamic offsets may change even when the descriptor set is identical.
-          current_graphics_descriptor_sets_bound_up_to_date_ &= ~bit;
-          ++recvx_stats.dynamic_ubo_hits;
-          break;
-        }
-      }
-      if (!(current_graphics_descriptor_set_values_up_to_date_ & bit))
+      // A hit reuses the immutable set, never a previous dynamic offset.
+      if (auto cached = recvx_dynamic_sets_.Find(recvx_base_infos.data())) {
+        current_graphics_descriptor_sets_[SpirvShaderTranslator::kDescriptorSetConstants] = cached;
+        current_graphics_descriptor_set_values_up_to_date_ |= bit;
+        current_graphics_descriptor_sets_bound_up_to_date_ &= ~bit;
+        ++recvx_stats.dynamic_ubo_hits;
+      } else {
         ++recvx_stats.dynamic_ubo_misses;
+      }
     }
 #endif
   }
@@ -133,10 +119,8 @@ once(p,"      write_constants.pBufferInfo = &current_constant_buffer_infos_[i];"
           ? &recvx_base_infos[i] : &current_constant_buffer_infos_[i];""")
 once(p,"  // Only make valid if all descriptor sets have been allocated and written","""  if (recvx_dynamic_ubo_ &&
       (write_descriptor_set_bits & (UINT32_C(1) << SpirvShaderTranslator::kDescriptorSetConstants))) {
-    if (recvx_dynamic_sets_.size() >= 16) recvx_dynamic_sets_.erase(recvx_dynamic_sets_.begin());
-    auto& entry = recvx_dynamic_sets_.emplace_back();
-    entry.infos = recvx_base_infos;
-    entry.set = current_graphics_descriptor_sets_[SpirvShaderTranslator::kDescriptorSetConstants];
+    recvx_dynamic_sets_.Insert(recvx_base_infos.data(),
+        current_graphics_descriptor_sets_[SpirvShaderTranslator::kDescriptorSetConstants]);
   }
   // Only make valid if all descriptor sets have been allocated and written""")
 once(p,"    deferred_command_buffer_.CmdVkBindDescriptorSets(\n        VK_PIPELINE_BIND_POINT_GRAPHICS,\n        current_guest_graphics_pipeline_layout_->GetPipelineLayout(), descriptor_set_index,\n        descriptor_set_mask_tzcnt - descriptor_set_index,\n        current_graphics_descriptor_sets_ + descriptor_set_index, 0, nullptr);","""    const bool recvx_bind_dynamic = recvx_dynamic_ubo_ &&

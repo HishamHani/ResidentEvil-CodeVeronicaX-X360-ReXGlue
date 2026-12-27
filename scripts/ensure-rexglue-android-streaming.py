@@ -39,11 +39,21 @@ once(p,"  DeferredCommandBuffer deferred_command_buffer_;","""  DeferredCommandB
   std::unique_ptr<DeferredCommandBuffer> recvx_stream_chunk_;
   double recvx_stream_worker_ms_ = 0;
   bool RecvXEnsureWritableCommandBuffer();
-  void RecvXMaybeStream();
+  recvx_mobile::StreamBudget recvx_budget_;
+  recvx_mobile::FrameWindow recvx_intervals_;
+  std::chrono::steady_clock::time_point recvx_previous_swap_{};
+  double recvx_frame_worker_ms_ = 0;
+  double recvx_frame_wait_ms_ = 0;
+  uint64_t recvx_frame_draws_ = 0;
+  bool recvx_frame_fallback_ = false;
+  void RecvXMaybeStream(uint32_t draws);
   void RecvXDrainStream();
   void RecvXResetStream();""")
 p="src/graphics/vulkan/command_processor.cpp"
-once(p,'REXCVAR_DEFINE_BOOL(recvx_async_record, false, "GPU/Vulkan",','''REXCVAR_DEFINE_BOOL(recvx_stream_record, false, "GPU/Vulkan",
+once(p,'REXCVAR_DEFINE_BOOL(recvx_async_record, false, "GPU/Vulkan",','''REXCVAR_DEFINE_BOOL(recvx_frame30, false, "GPU/Vulkan",
+                    "Adapt Vulkan recording to the guest frame budget without changing guest timing")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(recvx_stream_record, false, "GPU/Vulkan",
                     "Experimental early recording of complete command chunks within one submission")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(recvx_tile_split_guard, false, "GPU/Vulkan",
@@ -91,12 +101,15 @@ once(p,"bool VulkanCommandProcessor::EndSubmission(bool is_swap) {","""void Vulk
   VkResult result = VK_ERROR_UNKNOWN;
   try { result = recvx_stream_future_.get(); } catch (...) {}
 #if REX_PLATFORM_ANDROID
-  recvx_stats.stream_wait_ms += std::chrono::duration<double, std::milli>(
+  const double wait_ms = std::chrono::duration<double, std::milli>(
       std::chrono::steady_clock::now() - start).count();
+  recvx_stats.stream_wait_ms += wait_ms;
   recvx_stats.stream_worker_ms += recvx_stream_worker_ms_;
+  recvx_frame_wait_ms_ += wait_ms;
+  recvx_frame_worker_ms_ += recvx_stream_worker_ms_;
 #endif
   if (result != VK_SUCCESS) {
-    recvx_stream_failed_ = true;
+    recvx_frame_fallback_ = recvx_stream_failed_ = true;
 #if REX_PLATFORM_ANDROID
     ++recvx_stats.stream_fallbacks;
 #endif
@@ -109,27 +122,31 @@ void VulkanCommandProcessor::RecvXResetStream() {
   recvx_stream_offset_ = 0;
   recvx_stream_failed_ = false;
 }
-void VulkanCommandProcessor::RecvXMaybeStream() {
+void VulkanCommandProcessor::RecvXMaybeStream(uint32_t draws) {
 #if REX_PLATFORM_ANDROID
   // Explicit experimental opt-in. Timestamp-enabled runs use the original
   // path. Never share the worker with a previous pending submission.
   if (!REXCVAR_GET(recvx_stream_record) || recvx_timestamp_pool_ ||
       !submission_open_ || recvx_stream_failed_ ||
-      recvx_submit_pending_.valid() || pipeline_cache_->IsCreatingPipelines()) return;
+      recvx_submit_pending_.valid()) return;
   const size_t total = deferred_command_buffer_.RecvXElementCount();
-  if (total < recvx_stream_offset_ ||
-      (total - recvx_stream_offset_) * sizeof(uintmax_t) < 256 * 1024) return;
+  if (REXCVAR_GET(recvx_frame30)) {
+    if (!recvx_budget_.Ready(draws, total, recvx_stream_offset_)) return;
+  } else if (total < recvx_stream_offset_ ||
+             (total - recvx_stream_offset_) * sizeof(uintmax_t) < 256 * 1024) return;
   if (recvx_stream_future_.valid()) {
     if (recvx_stream_future_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
       return;  // no producer stall to make space; leave suffix for next draw
     RecvXDrainStream();
     if (recvx_stream_failed_) return;
   }
+  // IsCreatingPipelines takes a mutex. Only check it when a chunk can go out.
+  if (pipeline_cache_->IsCreatingPipelines()) return;
   try {
     if (!recvx_submit_worker_) recvx_submit_worker_ = std::make_unique<RecvXSubmitWorker>();
     if (!recvx_stream_chunk_) recvx_stream_chunk_ = std::make_unique<DeferredCommandBuffer>(*this);
     if (!recvx_stream_pool_) {
-      if (!RecvXEnsureWritableCommandBuffer()) { recvx_stream_failed_ = true; return; }
+      if (!RecvXEnsureWritableCommandBuffer()) { recvx_frame_fallback_ = recvx_stream_failed_ = true; ++recvx_stats.stream_fallbacks; return; }
       const auto buffer = command_buffers_writable_.back();
       const auto* vd = GetVulkanDevice();
       const auto& dfn = vd->functions();
@@ -138,7 +155,7 @@ void VulkanCommandProcessor::RecvXMaybeStream() {
       info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
       if (dfn.vkResetCommandPool(vd->device(), buffer.pool, 0) != VK_SUCCESS ||
           dfn.vkBeginCommandBuffer(buffer.buffer, &info) != VK_SUCCESS) {
-        recvx_stream_failed_ = true;
+        recvx_frame_fallback_ = recvx_stream_failed_ = true;
         ++recvx_stats.stream_fallbacks;
         return;
       }
@@ -160,7 +177,7 @@ void VulkanCommandProcessor::RecvXMaybeStream() {
     recvx_stats.stream_bytes += (total - recvx_stream_offset_) * sizeof(uintmax_t);
     recvx_stream_offset_ = total;
   } catch (...) {
-    recvx_stream_failed_ = true;
+    recvx_frame_fallback_ = recvx_stream_failed_ = true;
     ++recvx_stats.stream_fallbacks;
   }
 #endif
@@ -218,7 +235,8 @@ once(p,"""  const int32_t threshold = REXCVAR_GET(recvx_midframe_draws);
     if (!EndSubmission(false)) return false;
     ++recvx_stats.split_submits;
     draws_in_submission = 0;
-  }""","""  RecvXMaybeStream();
+  }""","""  ++recvx_frame_draws_;
+  RecvXMaybeStream(draws_in_submission);
   const int32_t threshold = REXCVAR_GET(recvx_midframe_draws);
   if (threshold > 0 && draws_in_submission >= uint32_t(threshold) &&
       submission_open_ && !scratch_buffer_used_ && CanEndSubmissionImmediately()) {
@@ -232,4 +250,24 @@ once(p,"""  const int32_t threshold = REXCVAR_GET(recvx_midframe_draws);
       draws_in_submission = 0;
     }
   }""")
-print("RECVX opt-in streaming and tile-aware split guard applied")
+once(p, "  double seconds = std::chrono::duration<double>(now - sample_start).count();", """  double seconds = std::chrono::duration<double>(now - sample_start).count();
+  if (recvx_previous_swap_ != PerfClock::time_point{}) {
+    const double interval = std::chrono::duration<double, std::milli>(now - recvx_previous_swap_).count();
+    recvx_intervals_.Add(interval);
+    if (REXCVAR_GET(recvx_frame30))
+      recvx_budget_.Finish(recvx_frame_draws_, interval, recvx_frame_worker_ms_,
+                           recvx_frame_wait_ms_, recvx_frame_fallback_);
+  }
+  recvx_previous_swap_ = now;
+  recvx_frame_worker_ms_ = recvx_frame_wait_ms_ = 0;
+  recvx_frame_draws_ = 0;
+  recvx_frame_fallback_ = false;""")
+once(p, "    recvx_stats = {};", """    REXGPU_INFO("RECVX PERF: target30={} chunk_kib={} guest_intervals={} guest_p95_ms={:.2f} over40ms={} over50ms={} excess_samples={}",
+                REXCVAR_GET(recvx_frame30),
+                REXCVAR_GET(recvx_stream_record) && !recvx_timestamp_pool_ ?
+                    (REXCVAR_GET(recvx_frame30) ? recvx_budget_.ChunkKiB() : 256u) : 0u,
+                recvx_intervals_.used, recvx_intervals_.P95(), recvx_intervals_.over_40,
+                recvx_intervals_.over_50, recvx_intervals_.excess);
+    recvx_intervals_.Reset();
+    recvx_stats = {};""")
+print("RECVX adaptive recording, guest interval percentiles and tile-aware split guard applied")

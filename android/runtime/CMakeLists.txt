@@ -50,3 +50,21 @@ if(RECVX_BUILD_GAME)
             "${CMAKE_BINARY_DIR}/jniLibs/arm64-v8a"
         VERBATIM)
 endif()
+
+# Optimize across translation units of the GPU plugin only. No guest ABI change.
+option(RECVX_GPU_THINLTO "Use ThinLTO for the ARM64 Xenos plugin" ON)
+if(RECVX_GPU_THINLTO AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    target_compile_options(rexgpu-xenos PRIVATE -flto=thin)
+    target_link_options(rexgpu-xenos PRIVATE -flto=thin -Wl,--thinlto-jobs=2)
+endif()
+
+# This target never compiles or stages the title-specific library.
+if(NOT RECVX_BUILD_GAME)
+    add_custom_target(recvx_mobile_runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/jniLibs/arm64-v8a"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:rexruntime>" "$<TARGET_FILE:rexgpu-xenos>" "$<TARGET_FILE:SDL3::SDL3>"
+            "${CMAKE_BINARY_DIR}/jniLibs/arm64-v8a"
+        DEPENDS rexruntime rexgpu-xenos SDL3::SDL3
+        VERBATIM)
+endif()

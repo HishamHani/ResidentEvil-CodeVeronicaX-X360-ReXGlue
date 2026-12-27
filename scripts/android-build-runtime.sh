@@ -12,6 +12,8 @@ python3 scripts/ensure-rexglue-android-runtime.py "$sdk"
 with_game=OFF
 if [[ "${1:-}" == "--with-game" ]]; then
   with_game=ON
+fi
+if [[ "$with_game" == ON || "${1:-}" == "--runtime-apk" ]]; then
   python3 scripts/ensure-rexglue-android-app.py "$sdk"
   python3 scripts/ensure-rexglue-android-performance.py "$sdk"
   python3 scripts/ensure-rexglue-android-driver.py "$sdk"
@@ -45,7 +47,8 @@ cmake -S android/runtime -B "$out/build" -G Ninja \
   -DRECVX_GUEST_ARMV82="${RECVX_GUEST_ARMV82:-ON}"
 targets=(rexruntime rexgpu-xenos)
 if [[ "$with_game" == ON ]]; then targets+=(recvx); fi
-cmake --build "$out/build" --target "${targets[@]}" --parallel 2 -- -k 15
+if [[ "${1:-}" == "--runtime-apk" ]]; then targets=(recvx_mobile_runtime); fi
+cmake --build "$out/build" --target "${targets[@]}" --parallel "${RECVX_NDK_JOBS:-2}" -- -k 15
 for lib in librexruntime.so librexgpu-xenos.so; do
   path="$sdk/out/android-arm64/$lib"
   test -s "$path"
@@ -53,6 +56,17 @@ for lib in librexruntime.so librexgpu-xenos.so; do
   "$tools/llvm-readelf" -d "$path" | grep NEEDED
 done
 echo "Android runtime and GPU shared libraries linked. Guest library linkage and app integration remain untested."
+
+if [[ "${1:-}" == "--runtime-apk" ]]; then
+  stage="$out/build/jniLibs/arm64-v8a"
+  test ! -e "$stage/librecvx.so"
+  bash scripts/android-build-adrenotools.sh "$stage"
+  for lib in librexruntime.so librexgpu-xenos.so libSDL3.so; do
+    test -s "$stage/$lib"
+    "$tools/llvm-readelf" -h "$stage/$lib" | grep 'Machine:.*AArch64'
+  done
+  echo "Runtime-only Android libraries staged."
+fi
 
 if [[ "$with_game" == ON ]]; then
   stage="$out/build/jniLibs/arm64-v8a"
